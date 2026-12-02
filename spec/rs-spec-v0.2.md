@@ -8,7 +8,7 @@ RS v0.2 is a working draft, not a stable standard. It keeps v0.1's one skill fil
 
 **Goal of v0.2:** a complete format that can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator is planned for v0.3, with MuJoCo as the simulator.
 
-**Done so far:** the complete grammar for skills and robot profiles, the shared data model, version ranges, the `uses` dependency table and required extensions ([Grammar rules](#grammar-rules)). A Python [reader, writer and validator](../docs/validator.md) implement them. No packet compiler or robot runtime is implemented yet; packet sizes are estimates, not measurements.
+**Done so far:** the complete grammar for skills and robot profiles, the shared data model, version ranges, the `uses` dependency table and required extensions ([Grammar rules](#grammar-rules)); how a plan runs, the predicate list and the object type tree ([Plan layer](#plan-layer)). A Python [reader, writer and validator](../docs/validator.md) implement them. No packet compiler or robot runtime is implemented yet; packet sizes are estimates, not measurements.
 
 Decisions built in: a new grammar with a YAML option; robot capabilities based on RoboEarth's SRDL; action words and class codes based on VDI 2860; class codes plus tags; variants that link to their parent; signed provenance. Licence: Apache 2.0 for this spec and its tools; library skills default to CC BY 4.0. Decided for v0.2 (2026-12-02): MuJoCo as the simulator; a small body-adapter interface with most action words built as standard skills; our own object type list linked to Wikidata; this repository as the master copy. Still open: execution and motion semantics, signing details and simulator tests (see [Open questions](#open-questions-for-v02)).
 
@@ -229,7 +229,8 @@ provenance-field
 node        = ( "sequence" | "fallback" | "parallel" ) block
             | ( "retry" | "repeat" ) INT block
             | "select" "{" { "when" condition ":" node NL } [ "else" ":" node NL ] "}"
-            | "use" NAME [ "(" arg { "," arg } ")" ] { "on" "fail" "(" NAME ")" ":" node }
+            | "use" NAME [ "(" arg { "," arg } ")" ] [ "within" quantity ]
+                    { "on" "fail" "(" NAME ")" ":" node }
             | "check" condition
             | "say" STRING
             | "wait" quantity
@@ -240,7 +241,8 @@ option      = "motion" ":" WORD
             | "with" hand
             | ( "force" | "torque" ) "<=" cap
             | "expect" ( "force" | "torque" ) "~" quantity
-            | "on" ( "limit" | "slip" ) ":" "fail" NAME ;
+            | "on" ( "limit" | "slip" ) ":" "fail" NAME
+            | "within" quantity ;
 cap         = quantity | "rh." NAME [ "(" "d" ":" quantity ")" ] "." ( "weak" | "reasonable" ) ;
 hand        = "left" | "right" ;
 verb        = (* one of the action words, see "Action words" *) ;
@@ -288,6 +290,7 @@ Each section appears at most once, except `profile`, `motion`, `data` and `ext`,
 | `when is(c, CrownCap): use x (target: box)` | `select: {branches: [{when: ..., do: {use: {skill: x, target: box}}}]}` |
 | `rotate cap about bottle by -720 deg with right` | `rotate: {what: cap, about: bottle, by: -720 deg, with: right}` |
 | `on limit: fail not-a-screw-cap` | `fail_on: {limit: not-a-screw-cap}` |
+| `hold cup with left within 2 s` | `hold: {what: cup, with: left, within: 2 s}` |
 | `use x (target: box) on fail(r): ...` | `use: {skill: x, target: box, on_fail: [{reason: r, do: ...}]}` |
 | `data w : f16[6] = [0, 0, 0, 0, 0, 0]` | `data: {w: {type: f16, count: 6, values: [0, 0, 0, 0, 0, 0]}}` |
 
@@ -316,7 +319,43 @@ The contract is everything a robot or library needs to decide whether a skill fi
 | `success` | must | The test that decides the skill worked, with a time limit |
 | `abort` | should | Conditions that stop the skill at once (too much force, object fell) |
 
-Conditions are predicates on objects (`upright(bottle)`, `capped(bottle)`). v0.1 defines a starter list of predicates; any other predicate **must** come from a used skill's effects or an `ext` block, so a robot never meets a word it cannot test.
+Conditions are predicates on objects (`upright(bottle)`, `capped(bottle)`), combined with `not`, `and`, `or` and brackets, plus force and torque measurements (`force > 80 N`). Every predicate **must** come from the [predicate registry](#predicates), so a robot never meets a word it cannot test.
+
+### Predicates
+
+A predicate is a yes-or-no question about the scene. The starter list is the registry [`predicates.yaml`](../src/robot_skills/vocabulary/predicates.yaml), version 1.0.0. For each predicate it gives the arguments, the meaning, a default tolerance, and the **ground truth**: how a simulator test decides it from the exact scene state.
+
+| Predicate | Arguments | True when | Default tolerance |
+| --- | --- | --- | --- |
+| `is(x, Type)` | object, type | x is of that type or a subtype | |
+| `upright(x)` | object | x's z axis points up | 10 deg |
+| `capped(x)` | object | x's closure is attached and closed | |
+| `open(x)` | object | x can be passed through or poured from | |
+| `closed(x)` | object | x is shut | |
+| `holding(x, hand)` | object, `left` or `right` | that hand grasps x firmly enough to lift it | |
+| `hand-empty(hand)` | `left` or `right` | that hand holds nothing | |
+| `reachable(x)` | object | a hand can get to x without walking | |
+| `on(x, y)` | object, object | x rests on and is supported by y | 5 mm |
+| `in(x, y)` | object, object | x is inside y | |
+| `near(x, y)` | object, object | x and y are close | 0.10 m |
+| `touching(x, y)` | object, object | x and y are in contact | 2 mm |
+| `visible(x)` | object | x is in camera view and at most half hidden | 50 % hidden |
+| `contains(x, Type)` | object, type | x holds something of that type, as in `contains(cup, Liquid)` | |
+| `empty(x)` | object | container x holds nothing | |
+| `stable(x)` | object | x is at rest and will stay put if left alone | 5 mm/s for 0.5 s |
+
+**How a robot proves a predicate is its own business**, usually with cameras and force sensing. It answers each one with **true**, **false** or **unknown**; the rules for unknown are in [How a plan runs](#how-a-plan-runs). A robot **may** use stricter tolerances than the defaults, never looser ones. New predicates are added to the registry by review, like class codes, and the registry has its own version.
+
+### Object types
+
+Object types come from the registry [`object-types.yaml`](../src/robot_skills/vocabulary/object-types.yaml), version 1.0.0. Types form a tree under `Object`. The first level is `Container`, `Closure`, `Tool`, `Garment`, `Support`, `Feature` and `Material`; for example `Closure` has the subtypes `CrownCap`, `ScrewCap`, `RingPull` and `CanLid`. For each type the registry gives:
+
+- its **parent** type,
+- its **standard parts** with their types, for example a `Bottle` has `body : Surface`, `neck : Neck` and `cap : Closure`,
+- its **frame**: where the origin sits and which way the axes point, for example a `Closure` has its origin at the centre of its outer face, with z pointing away from the container,
+- optionally its **Wikidata ID**, which links the type to a global vocabulary. Links are added as each one is checked.
+
+A type without its own frame uses its parent's. A skill declares the objects it acts on with registry types, and **may** name extra parts of its own. A type that is not in the registry yet is a warning, not an error, so authors can propose new types in the same pull request as a new skill.
 
 ## Plan layer
 
@@ -330,11 +369,60 @@ The plan is a tree: control nodes decide order, and leaves are actions, checks o
 | `select { when ...: ... else: ... }` | Check each `when` condition in order and run only the first branch whose condition holds now; run `else` if none does; fail if there is no `else` |
 | `fallback { }` | Try children in order; succeed as soon as one succeeds (for alternatives, such as "use the opener, else use a spoon") |
 | `parallel { }` | Run children at the same time, such as two hands; succeed when all succeed |
-| `retry N { }` | Re-run the block up to N times until it succeeds |
+| `retry N { }` | Run the block up to N times in total, stopping at the first success |
 | `repeat N { }` | Run the block exactly N times |
 | `use <skill> (args)` | Run a skill listed in `uses`; its success and effects count as this step's |
 | `use ... on fail(<reason>): <node>` | If the called skill fails with that named reason, run the node instead; the step's result is the node's result. Other failures pass up unchanged |
 | `check <condition>` | Succeed if the condition holds now |
+| `... within <time>` | On any action or `use`: fail with `timeout` if the step has not finished in time |
+
+### How a plan runs
+
+A plan runs like a behaviour tree, the same model as BehaviorTree.CPP and ROS 2 navigation, so RS plans map directly onto existing engines.
+
+**Ticks and status.** The robot's controller runs the tree in **ticks**, many times a second. On each tick a node reports **running**, **success** or **failure**. A failure always carries a **reason**: one of the skill's declared `failures`, or a built-in reason:
+
+| Built-in reason | When |
+| --- | --- |
+| `precondition` | A `pre` condition was not true when the skill started; the plan never ran |
+| `not-achieved` | The plan finished, but `success` did not become true within its time |
+| `timeout` | A step's `within` time ran out |
+| `aborted` | An `abort` condition became true |
+| `cancelled` | The caller or the robot owner stopped the skill |
+| `no-branch` | No `select` branch matched and there is no `else` |
+| `lost-observation` | An `abort` condition stayed unknown for more than 1 s |
+
+**Order of checks on every tick:**
+
+1. Robot and manufacturer safety limits, always first and outside RS.
+2. The `abort` conditions of every skill on the call stack, outermost first. If any is true, the whole stack stops with `aborted`. An inner skill cannot switch off an outer skill's abort.
+3. The plan tree itself.
+
+A robot **should** check abort conditions at least every 50 ms.
+
+**Starting and finishing.** Before the plan runs, every `pre` condition must be true, or the skill fails with `precondition`. When the plan succeeds, the `success` condition must become true within its `within` time, or the skill fails with `not-achieved`. Only then do the `effect` conditions count as achieved.
+
+**Unknown answers.** A robot may not know whether a condition holds, for example when the object is hidden. Unknown always takes the cautious side:
+
+- `check`, `pre` and `success` treat unknown as **false**.
+- `select` treats unknown as **false**, so a branch is never taken on a guess.
+- `abort` treats unknown as **false** for up to 1 s, then fails with `lost-observation`. Losing sight of a bottle mid-pour must stop the pour, not continue blind.
+- `not unknown` is still unknown. `true or unknown` is true, and `false and unknown` is false.
+
+**Control nodes in detail:**
+
+- `sequence` fails with the failing child's reason.
+- `fallback` tries the next child after a failure. If every child fails, it fails with the last child's reason.
+- `select` evaluates its conditions once, when it starts, in order. It runs only the chosen branch and never re-chooses mid-way.
+- `parallel` starts all children together and succeeds when all succeed. When one fails, the others are halted, and the node fails with the first failure's reason.
+- `retry N` runs its block up to N times in total. It does not retry after `aborted` or `cancelled`.
+- `repeat N` runs its block N times and fails as soon as one run fails.
+
+**Halting.** When a running node is stopped, because a sibling failed, an abort fired or the skill was cancelled, each running action **must** come to a safe hold. Hands keep their grip unless releasing is safe, and motion stops smoothly. What counts as safe is the manufacturer's decision.
+
+**Shared hands.** Branches of a `parallel` **must not** use the same hand. The validator checks this from `with` and `hand:` arguments.
+
+**Nested skills.** A `use` runs the called skill with all of these rules. Its result and reason become the step's result, and `on fail(reason)` can handle a named reason. The caller's abort conditions keep running while the callee runs. A callee can never raise a limit the caller or the robot has set.
 
 ### Choosing between skills: `select` versus `fallback`
 
@@ -372,7 +460,7 @@ skill open-container 1.2.0 {
 }
 ```
 
-`is(<object>, <Type>)` is true when the object is of that type or a subtype of it. Object types form a tree (for example `Closure` has subtypes `CrownCap`, `ScrewCap`, `RingPull` and `CanLid`), so skills can be written for a general type and still match specific ones.
+`is(<object>, <Type>)` is true when the object is of that type or a subtype of it. Object types form a tree (see [Object types](#object-types)), so skills can be written for a general type and still match specific ones.
 
 The `on fail(not-a-screw-cap)` handler covers a closure the camera misjudged. `unscrew-cap` ends with that reason when it reaches a Reasonable Human torque and the cap has not turned (see [Reasonable Human profile](#reasonable-human-profile)), so the chooser tries the crown-cap skill instead of applying more force.
 
@@ -624,12 +712,12 @@ The [JSON Schema](../src/robot_skills/skill.schema.json) and [Python validator](
 These are being answered in seven pull requests, in order: data model and grammar; plan rules, predicates and object types; motion maths; capability matching and body calls; test-scene format; packet and signing; and the acceptance examples (ironing, bottle, open-container).
 
 - [x] **Executable format:** complete grammar for skills and robot profiles, one normalized data model shared by `.rsk`, YAML and JSON, version ranges with `^`, `uses` tables that call skills by global ID, and `requires-ext` for mandatory extensions. Valid fixtures and round-trip tests are in `tests/`.
-- [ ] **Execution semantics:** define running/success/failure, condition precedence and unknown observations, timeouts, retries, cancellation and parallel resource conflicts. Abort and robot-local safety limits must not be bypassed by nested calls.
+- [x] **Execution semantics:** ticks with running, success and failure; built-in failure reasons; abort checked first on every tick across the whole call stack; unknown answers take the cautious side; `within` time limits; retry, cancellation and halting; no shared hands in `parallel` ([How a plan runs](#how-a-plan-runs)).
 - [ ] **Motion interoperability:** define DMP/ProMP equations and parameters, orientation representation, spline/force layouts, numeric byte order and validity checks; weights and dimension counts alone do not define a portable trajectory.
 - [ ] **Capability matching:** define count-aware inference and branch/dependency requirements. Distinguish catalogue candidates from runtime checks of physical limits, actions and the actual scene.
 - [ ] **Publication and trust:** fix payload versus envelope hashing, COSE details, key trust and revocation, dependency pinning, and the simulator result required before listing. Define SemVer prerelease ordering and how the database's version columns are kept consistent.
-- [ ] **Predicates:** agree the starter list (`is`, `upright`, `capped`, `reachable`, `holding`, `open`, `closed`, `on`, `in`, ...) and how a robot proves each one, usually by camera.
-- [ ] **Object types:** reuse an existing object vocabulary or keep our own short list? Types need named parts (`cap`, `handle`) with standard frames.
+- [x] **Predicates:** a registry of 16 starter predicates, each with arguments, meaning, default tolerance and a simulator ground truth; robots answer true, false or unknown ([Predicates](#predicates)).
+- [x] **Object types:** our own short type tree in a versioned registry, with standard parts and frames, linked to Wikidata IDs as each is checked ([Object types](#object-types)). Still to do: fill in the Wikidata IDs.
 - [ ] **Simulator tests:** a standard test-scene format so the library's re-test is repeatable. MuJoCo scene files are the likely base.
 - [ ] **Body adapter interface:** the exact calls a robot must provide for each VDI 2860 verb. This becomes the porting guide for robot makers.
 - [ ] **CBOR key table:** fix the integer key for every field.

@@ -1,0 +1,80 @@
+# RS starter predicates (spec v0.2, "Predicates").
+# A predicate is a yes/no question about the scene. A robot answers each one
+# with true, false or unknown, by whatever perception it has; the spec defines
+# only what must be true. ground_truth says how a simulator test decides it
+# from the scene's exact state. Tolerances are defaults; a robot may be stricter.
+# Argument kinds: object (an object or part reference), type (a CamelCase
+# object type from object-types.yaml), hand (left or right).
+registry: rs-predicates
+version: 1.0.0
+predicates:
+  is:
+    args: [object, type]
+    meaning: The object is of this type or one of its subtypes.
+    ground_truth: The object's type in the test scene is the type or a subtype of it.
+  upright:
+    args: [object]
+    meaning: The object's z axis points up.
+    tolerance: 10 deg
+    ground_truth: Angle between the object's z axis and world z is at most the tolerance.
+  capped:
+    args: [object]
+    meaning: The object's closure is attached and closed.
+    ground_truth: The closure body is attached to the container (welded, screwed or held by its joint).
+  open:
+    args: [object]
+    meaning: The object can be passed through or poured from (a container, door or lid).
+    ground_truth: The object's closure joint is past its open threshold, or the closure is detached.
+  closed:
+    args: [object]
+    meaning: The object is shut; the opposite of open when both can be observed.
+    ground_truth: The object's closure joint is within its closed threshold and attached.
+  holding:
+    args: [object, hand]
+    meaning: The named hand is grasping the object firmly enough to lift it.
+    ground_truth: The hand's contact force on the object exceeds the grasp threshold and there is no slip.
+  hand-empty:
+    args: [hand]
+    meaning: The named hand is holding nothing.
+    ground_truth: No object has contact with the hand's fingers or palm.
+  reachable:
+    args: [object]
+    meaning: The robot can bring a hand to the object without walking.
+    ground_truth: The robot's inverse kinematics finds a collision-free pose for a hand at the object's frame.
+  on:
+    args: [object, object]
+    meaning: The first object rests on and is supported by the second.
+    tolerance: 5 mm
+    ground_truth: The objects are in contact within the tolerance and the second supports the first's weight.
+  in:
+    args: [object, object]
+    meaning: The first object is inside the second.
+    ground_truth: The first object's centre lies inside the second's inner volume.
+  near:
+    args: [object, object]
+    meaning: The two objects are close to each other.
+    tolerance: 0.10 m
+    ground_truth: The shortest distance between the two objects is at most the tolerance.
+  touching:
+    args: [object, object]
+    meaning: The two objects are in contact.
+    tolerance: 2 mm
+    ground_truth: The shortest distance between the two objects is at most the tolerance.
+  visible:
+    args: [object]
+    meaning: The object is in view of the robot's cameras and mostly unoccluded.
+    tolerance: 50 percent occluded at most
+    ground_truth: Rendering the robot's camera views shows at least half of the object's surface area.
+  contains:
+    args: [object, type]
+    meaning: The object holds some material or object of this type, such as contains(cup, Liquid).
+    ground_truth: An object or particle set of the type lies inside the object's inner volume.
+  empty:
+    args: [object]
+    meaning: The container holds nothing.
+    ground_truth: No object or particle lies inside the object's inner volume.
+  stable:
+    args: [object]
+    meaning: The object is at rest and will stay put if left alone.
+    tolerance: 5 mm/s for 0.5 s
+    ground_truth: The object's speed stays below the tolerance for the stated time with no hand touching it.

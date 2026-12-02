@@ -250,6 +250,31 @@ def read_document(text: str, format: Literal["yaml", "json", "rsk"] = "yaml") ->
     return document
 
 
+@lru_cache(maxsize=1)
+def vocabulary() -> tuple[dict, dict]:
+    """The packaged predicate and object-type registries (spec v0.2)."""
+    folder = files("robot_skills").joinpath("vocabulary")
+    predicates = yaml.load(folder.joinpath("predicates.yaml").read_text(encoding="utf-8"), Loader=_Loader)
+    types = yaml.load(folder.joinpath("object-types.yaml").read_text(encoding="utf-8"), Loader=_Loader)
+    return predicates["predicates"], types["types"]
+
+
+def type_ancestors(name: str) -> list[str]:
+    """The type followed by its parents up to Object; empty if unknown."""
+    types = vocabulary()[1]
+    chain = []
+    while name in types and name not in chain:
+        chain.append(name)
+        name = types[name].get("parent")
+    return chain
+
+
+BUILTIN_FAILURES = (
+    "precondition", "not-achieved", "timeout", "aborted", "cancelled",
+    "no-branch", "lost-observation",
+)
+
+
 @lru_cache(maxsize=2)
 def _schema_validator(name: str = "skill") -> Draft202012Validator:
     schema = json.loads(files("robot_skills").joinpath(f"{name}.schema.json").read_text(encoding="utf-8"))
@@ -272,8 +297,31 @@ class _Checks:
         for name, value in objects.items():
             ref = f"{prefix}.{name}" if prefix else name
             self.references.add(ref)
+            type_name = value["type"] if isinstance(value, dict) else value
+            pointer = "/objects/" + "/parts/".join(ref.split("."))
+            self.known_type(type_name, pointer + ("/type" if isinstance(value, dict) else ""))
             if isinstance(value, dict):
                 self._objects(value.get("parts", {}), ref)
+
+    def known_type(self, name: str, path: str):
+        if not type_ancestors(name):
+            self.add("type.unknown", path, f"Type is not in the object type registry yet: {name}", "warning")
+
+    def hands(self, node: dict) -> set[str]:
+        """Hands named anywhere in a plan subtree (with: and hand:)."""
+        found: set[str] = set()
+        stack = [node]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, dict):
+                for key, value in item.items():
+                    if key in ("with", "hand") and value in ("left", "right"):
+                        found.add(value)
+                    else:
+                        stack.append(value)
+            elif isinstance(item, list):
+                stack.extend(item)
+        return found
 
     def ref(self, value: str, path: str):
         if value not in self.references:
@@ -304,6 +352,15 @@ class _Checks:
         if kind in ("sequence", "fallback", "parallel"):
             for index, child in enumerate(value):
                 self.node(child, f"{path}/{index}")
+            if kind == "parallel":
+                claimed: dict[str, int] = {}
+                for index, child in enumerate(value):
+                    for hand in sorted(self.hands(child)):
+                        if hand in claimed:
+                            self.add("parallel.resource", f"{path}/{index}",
+                                     f"The {hand} hand is already used by branch {claimed[hand]}; parallel branches cannot share a hand.")
+                        else:
+                            claimed[hand] = index
         elif kind in ("retry", "repeat"):
             for index, child in enumerate(value["do"]):
                 self.node(child, f"{path}/do/{index}")
@@ -333,6 +390,8 @@ class _Checks:
                 self.used.add(value["skill"])
             if "target" in value:
                 self.ref(value["target"], path + "/target")
+            if "within" in value:
+                self.quantity(value["within"], {"s", "ms"}, path + "/within")
             reasons = set()
             for index, handler in enumerate(value.get("on_fail", [])):
                 if handler["reason"] in reasons:
@@ -347,6 +406,8 @@ class _Checks:
                     self.ref(value[field], path + "/" + field)
             if "motion" in value and value["motion"] not in self.document.get("motions", {}):
                 self.add("reference.motion", path + "/motion", f"Unknown motion: {value['motion']}")
+            if "within" in value:
+                self.quantity(value["within"], {"s", "ms"}, path + "/within")
             if "by" in value:
                 units = {"deg", "rad"} if kind in ("rotate", "orient") else {"m", "mm"}
                 self.quantity(value["by"], units, path + "/by", positive=False)
@@ -522,17 +583,21 @@ class _Checks:
         return self.diagnostics
 
 
+@lru_cache(maxsize=1)
+def _predicate_arguments() -> dict:
+    kinds = {"object": "ref", "type": "type", "hand": "hand"}
+    return {name: tuple(kinds[kind] for kind in entry["args"]) for name, entry in vocabulary()[0].items()}
+
+
 class _Condition:
     """Small predicate/measurement parser; no evaluation or inferred truth."""
 
     token = re.compile(
         rf"\s*(>=|<=|==|>|<|!=|{NUMBER}|[A-Za-z][A-Za-z0-9.-]*|[(),])"
     )
-    predicates = {
-        "is": ("ref", "type"), "upright": ("ref",), "capped": ("ref",),
-        "reachable": ("ref",), "open": ("ref",), "closed": ("ref",),
-        "holding": ("ref", "hand"), "on": ("ref", "ref"), "in": ("ref", "ref"),
-    }
+    @property
+    def predicates(self) -> dict:
+        return _predicate_arguments()
 
     def __init__(self, text: str, checks: _Checks, path: str):
         self.checks, self.path = checks, path
@@ -604,9 +669,11 @@ class _Condition:
                     raise ValueError(f"Expected an object reference, found {value!r}.")
                 self.checks.ref(value, self.path)
             elif kind == "hand" and value not in ("left", "right"):
-                raise ValueError("holding() requires left or right as its second argument.")
-            elif kind == "type" and not re.fullmatch(r"[A-Z][A-Za-z0-9]*", value):
-                raise ValueError("is() requires a CamelCase type as its second argument.")
+                raise ValueError(f"{name}() requires left or right for its hand argument.")
+            elif kind == "type":
+                if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", value):
+                    raise ValueError(f"{name}() requires a CamelCase type as its second argument.")
+                self.checks.known_type(value, self.path)
         self.take(")")
 
 

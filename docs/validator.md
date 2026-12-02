@@ -89,7 +89,10 @@ to settle the eventual execution or binary standards:
 | Text form | The [grammar](../spec/rs-spec-v0.2.md#grammar-rules) of the v0.2 draft, for skills and robot profiles; one skill or robot per file |
 | Equivalence | `.rsk`, YAML and JSON read to one data model; `normalize()` gives conditions one canonical spelling so models from different forms compare equal |
 | Conditions | `not`, `and`, `or`, grouping; precedence is `not`, then `and`, then `or` |
-| Predicates | `upright`, `capped`, `reachable`, `open`, `closed` take one object reference; `on` and `in` take two; `is(object, Type)`; `holding(object, left/right)` |
+| Predicates | The 16 predicates of the packaged [predicate registry](../src/robot_skills/vocabulary/predicates.yaml), with argument kinds object reference, CamelCase type or `left`/`right` hand. Any other predicate is an error |
+| Object types | Types of declared objects and parts, and in `is`/`contains`, are looked up in the [object type registry](../src/robot_skills/vocabulary/object-types.yaml); an unknown type is a `type.unknown` warning |
+| Time limits | `within: <duration>` on any action or `use`, in `s` or `ms` |
+| Parallel branches | Two branches of one `parallel` must not name the same hand (`with:` or `hand:` anywhere inside them); otherwise `parallel.resource` |
 | Measurements | `force <comparison> number N` and `torque <comparison> number Nm`; comparisons are `<`, `<=`, `>`, `>=`, `==`, `!=` |
 | Controls | `sequence`, `fallback`, `parallel`: nonempty node lists; `retry`, `repeat`: `{times: positive integer, do: [nodes]}` |
 | Selection | `select: {branches: [{when: condition, do: node}], else: node}`; `else` is optional |
