@@ -21,17 +21,25 @@ from jsonschema import Draft202012Validator, FormatChecker
 from yaml.constructor import ConstructorError
 from yaml.events import AliasEvent
 
-PROFILE = "rs-0.1-authoring-v1"
+from .rsk import RskError, read_rsk, write_rsk
+from .versions import SEMVER, RangeError, parse_range
+
+PROFILE = "rs-authoring-v2"
 MAX_BYTES = 1_048_576
 MAX_DEPTH = 64
 MAX_NODES = 50_000
 NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?)(?:[eE][+-]?[0-9]+)?"
 QUANTITY = re.compile(rf"({NUMBER})\s+(m|mm|deg|rad|s|ms|N|Nm|kg)")
 REFERENCE = r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*"
-RANGE = re.compile(
-    r"(?:>=|<=|>|<|=)?(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    r"(?:\.(?:0|[1-9][0-9]*))?"
-)
+
+
+def _valid_range(text: str) -> bool:
+    try:
+        parse_range(text)
+    except RangeError:
+        return False
+    return True
+
 # RS Reasonable Human profile 1.0 (profiles/rs-rh.yaml): action -> (quantity, weak, reasonable).
 # Twist values are for REFERENCE_DIAMETER_MM and scale with diameter.
 RH_PROFILE = "rs-rh"
@@ -205,10 +213,10 @@ def _nonfinite(value):
     raise ValueError(f"Non-finite number: {value}")
 
 
-def read_document(text: str, format: Literal["yaml", "json"] = "yaml") -> object:
+def read_document(text: str, format: Literal["yaml", "json", "rsk"] = "yaml") -> object:
     """Read JSON-compatible data without semantic validation; raises DocumentError."""
-    if format not in ("yaml", "json"):
-        raise _input_error("input.format", "Supported source formats are yaml and json, not .rsk or .rsp.")
+    if format not in ("yaml", "json", "rsk"):
+        raise _input_error("input.format", "Supported source formats are yaml, json and rsk, not .rsp.")
     try:
         size = len(text.encode("utf-8"))
     except UnicodeEncodeError as error:
@@ -216,10 +224,16 @@ def read_document(text: str, format: Literal["yaml", "json"] = "yaml") -> object
     if size > MAX_BYTES:
         raise _input_error("input.limit", f"Source exceeds {MAX_BYTES} bytes.")
     try:
-        if format == "json":
+        if format == "rsk":
+            document = read_rsk(text)
+        elif format == "json":
             document = json.loads(text, object_pairs_hook=_json_pairs, parse_constant=_nonfinite)
         else:
             document = yaml.load(text, Loader=_Loader)
+    except RskError as error:
+        raise DocumentError(Diagnostic(
+            "error", "input.syntax", "", error.message, error.line, error.column,
+        )) from error
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         raise DocumentError(Diagnostic(
@@ -236,9 +250,9 @@ def read_document(text: str, format: Literal["yaml", "json"] = "yaml") -> object
     return document
 
 
-@lru_cache(maxsize=1)
-def _schema_validator() -> Draft202012Validator:
-    schema = json.loads(files("robot_skills").joinpath("skill.schema.json").read_text(encoding="utf-8"))
+@lru_cache(maxsize=2)
+def _schema_validator(name: str = "skill") -> Draft202012Validator:
+    schema = json.loads(files("robot_skills").joinpath(f"{name}.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
@@ -248,6 +262,7 @@ class _Checks:
         self.document = document
         self.diagnostics: list[Diagnostic] = []
         self.references: set[str] = set()
+        self.used: set[str] = set()
         self._objects(document["objects"])
 
     def add(self, code: str, path: str, message: str, severity="error"):
@@ -305,8 +320,17 @@ class _Checks:
         elif kind == "say":
             return
         elif kind == "use":
-            if not all(RANGE.fullmatch(term) for term in value["version"].split()) or not value["version"].strip():
-                self.add("dependency.range", path + "/version", "Expected space-separated comparisons such as >=1.0 <2.0.")
+            if self.document["rs"] == "0.1":
+                if "version" not in value:
+                    self.add("dependency.range", path, "rs 0.1 calls need a version range.")
+                elif not _valid_range(value["version"]):
+                    self.add("dependency.range", path + "/version", "Expected space-separated terms such as >=1.0 <2.0 or ^1.2.")
+            else:
+                if "version" in value or "id" in value:
+                    self.add("dependency.inline", path, "In rs 0.2 the ID and version range belong in the uses section, not the call.")
+                if value["skill"] not in self.document.get("uses", {}):
+                    self.add("dependency.undeclared", path + "/skill", f"Skill is not listed in uses: {value['skill']}")
+                self.used.add(value["skill"])
             if "target" in value:
                 self.ref(value["target"], path + "/target")
             reasons = set()
@@ -453,9 +477,20 @@ class _Checks:
         for index, item in enumerate(self.document.get("profiles", [])):
             if item["name"] != RH_PROFILE:
                 self.add("profile.unknown", f"/profiles/{index}/name", f"Unknown reference profile: {item['name']}")
-            if not item["version"].strip() or not all(RANGE.fullmatch(term) for term in item["version"].split()):
-                self.add("dependency.range", f"/profiles/{index}/version", "Expected space-separated comparisons such as >=1.0 <2.0.")
+            if not _valid_range(item["version"]):
+                self.add("dependency.range", f"/profiles/{index}/version", "Expected space-separated terms such as >=1.0 <2.0 or ^1.2.")
+        uses = self.document.get("uses", {})
+        if uses and self.document["rs"] == "0.1":
+            self.add("dependency.uses", "/uses", "The uses section needs rs 0.2.")
+        for name, entry in uses.items():
+            if not _valid_range(entry["version"]):
+                self.add("dependency.range", f"/uses/{name}/version", "Expected space-separated terms such as >=1.0 <2.0 or ^1.2.")
+            if entry["id"] == self.document["id"]:
+                self.add("dependency.self", f"/uses/{name}/id", "A skill cannot use itself.")
         self.node(self.document["plan"], "/plan")
+        for name in uses:
+            if name not in self.used:
+                self.add("dependency.unused", f"/uses/{name}", f"Listed in uses but never called: {name}", "warning")
         self.data()
         for name, motion in self.document.get("motions", {}).items():
             path = "/motions/" + name
@@ -475,6 +510,13 @@ class _Checks:
         parent = provenance.get("parent")
         if parent and parent["id"] == self.document["id"]:
             self.add("provenance.parent", "/provenance/parent/id", "A variant must have a different ID from its parent.")
+        if "requires_ext" in self.document and self.document["rs"] == "0.1":
+            self.add("extension.required", "/requires_ext", "requires_ext needs rs 0.2.")
+        for index, vendor in enumerate(self.document.get("requires_ext", [])):
+            if vendor not in self.document.get("ext", {}):
+                self.add("extension.missing", f"/requires_ext/{index}", f"Required extension has no ext block: {vendor}")
+            self.add("extension.unsupported", f"/requires_ext/{index}",
+                     f"This validator does not understand the required extension {vendor}, so it must refuse the skill.")
         for vendor in self.document.get("ext", {}):
             self.add("extension.unchecked", "/ext/" + vendor, "Extension content is preserved but not semantically validated.", "warning")
         return self.diagnostics
@@ -574,6 +616,8 @@ def validate_document(document: object) -> ValidationResult:
         _check_tree(document)
     except DocumentError as error:
         return ValidationResult((error.diagnostic,))
+    if isinstance(document, dict) and "robot" in document and "skill" not in document:
+        return _validate_robot(document)
     errors = sorted(
         _schema_validator().iter_errors(document),
         key=lambda error: (_pointer(error.absolute_path), error.message),
@@ -586,7 +630,50 @@ def validate_document(document: object) -> ValidationResult:
     return ValidationResult(tuple(_Checks(document).run()))
 
 
-def validate_text(text: str, format: Literal["yaml", "json"] = "yaml") -> ValidationResult:
+VERBS = {
+    "store", "stack", "retrieve", "separate", "allocate", "combine", "sort",
+    "rotate", "shift", "orient", "position", "order", "guide", "convey",
+    "hold", "release", "clamp", "unclamp", "inspect", "measure", "count",
+    "apply", "walk", "look-at", "say", "wait",
+}
+
+
+def _validate_robot(document: dict) -> ValidationResult:
+    errors = sorted(
+        _schema_validator("robot").iter_errors(document),
+        key=lambda error: (_pointer(error.absolute_path), error.message),
+    )
+    if errors:
+        return ValidationResult(tuple(
+            Diagnostic("error", "schema." + str(error.validator), _pointer(error.absolute_path), error.message)
+            for error in errors
+        ))
+    diagnostics = []
+    if document["rs"] != "0.1" and not SEMVER.fullmatch(document["version"]):
+        diagnostics.append(Diagnostic("error", "robot.version", "/version", "Robot profile versions are semantic versions such as 1.0.0."))
+    seen = set()
+    for index, item in enumerate(document["has"]):
+        capability = item.split()[0]
+        if capability in seen:
+            diagnostics.append(Diagnostic("error", "capability.duplicate", f"/has/{index}", f"Capability listed more than once: {capability}"))
+        if capability not in CAPABILITIES:
+            diagnostics.append(Diagnostic("error", "capability.unknown", f"/has/{index}", f"Unknown starter capability: {capability}"))
+        seen.add(capability)
+    units = {"payload": {"kg"}, "reach": {"m", "mm"}, "grip_force": {"N"}}
+    for name, text in document.get("limits", {}).items():
+        match = QUANTITY.fullmatch(text.strip())
+        if not match or match[2] not in units[name]:
+            diagnostics.append(Diagnostic("error", "quantity.unit", "/limits/" + name, f"Expected a quantity in {', '.join(sorted(units[name]))}."))
+    if isinstance(document.get("actions"), list):
+        for index, verb in enumerate(document["actions"]):
+            if verb not in VERBS:
+                diagnostics.append(Diagnostic("error", "robot.action", f"/actions/{index}", f"Unknown action verb: {verb}"))
+    for vendor in document.get("ext", {}):
+        diagnostics.append(Diagnostic("warning", "extension.unchecked", "/ext/" + vendor, "Extension content is preserved but not semantically validated."))
+    return ValidationResult(tuple(diagnostics))
+
+
+def validate_text(text: str, format: Literal["yaml", "json", "rsk"] = "yaml") -> ValidationResult:
     try:
         document = read_document(text, format)
     except DocumentError as error:
@@ -596,9 +683,9 @@ def validate_text(text: str, format: Literal["yaml", "json"] = "yaml") -> Valida
 
 def validate_file(path: str | Path) -> ValidationResult:
     path = Path(path)
-    format = {".yaml": "yaml", ".yml": "yaml", ".json": "json"}.get(path.suffix.lower())
+    format = {".yaml": "yaml", ".yml": "yaml", ".json": "json", ".rsk": "rsk"}.get(path.suffix.lower())
     if format is None:
-        return ValidationResult((Diagnostic("error", "input.format", "", "Expected a .yaml, .yml or .json file; .rsk/.rsp are not implemented."),))
+        return ValidationResult((Diagnostic("error", "input.format", "", "Expected a .rsk, .yaml, .yml or .json file; .rsp packets are not implemented yet."),))
     try:
         with path.open("rb") as source:
             raw = source.read(MAX_BYTES + 1)
@@ -612,14 +699,16 @@ def validate_file(path: str | Path) -> ValidationResult:
     return validate_text(text, format)
 
 
-def write_document(document: object, format: Literal["yaml", "json"] = "yaml") -> str:
+def write_document(document: object, format: Literal["yaml", "json", "rsk"] = "yaml") -> str:
     """Validate then serialize source data; does not preserve comments or signatures."""
-    if format not in ("yaml", "json"):
-        raise _input_error("input.format", "Supported output formats are yaml and json.")
+    if format not in ("yaml", "json", "rsk"):
+        raise _input_error("input.format", "Supported output formats are yaml, json and rsk.")
     result = validate_document(document)
     if not result.valid:
         raise DocumentError(next(item for item in result.diagnostics if item.severity == "error"))
-    if format == "json":
+    if format == "rsk":
+        text = write_rsk(document)
+    elif format == "json":
         text = json.dumps(document, indent=2, ensure_ascii=True, allow_nan=False) + "\n"
     else:
         text = yaml.dump(document, Dumper=_Dumper, sort_keys=False, allow_unicode=False)

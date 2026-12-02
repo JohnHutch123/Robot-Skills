@@ -1,9 +1,10 @@
-rs 0.1
+rs 0.2
 
 # Example skill using the RS Reasonable Human profile (profiles/rs-rh.yaml).
 # If the cap reaches a healthy adult's twisting torque without turning, the
-# skill fails with not-a-screw-cap instead of twisting harder. The YAML form is
-# tests/fixtures/unscrew-cap.yaml, which passes the authoring validator.
+# skill fails with not-a-screw-cap instead of twisting harder.
+# The author key is the public RFC 8032 test key, so this file validates but
+# is not a signed skill. Same model as tests/fixtures/v0.2/unscrew-cap.yaml.
 
 skill unscrew-cap 1.1.0 {
   id      0192f3a5-1b20-7d55-9c2f-3e8a0f7b5d02   # global ID (UUID v7), same for all versions
@@ -12,7 +13,7 @@ skill unscrew-cap 1.1.0 {
   tags    object:bottle object:jar object:screw-cap body:two-hands domain:kitchen
 
   needs    ArmMotion x2, GripperMotion x2, Grasping, ForceSensing, Camera
-  profile  rs-rh >=1.0 <2.0
+  profile  rs-rh ^1.0
   failures not-a-screw-cap, regrasp
 
   objects {
@@ -36,10 +37,10 @@ skill unscrew-cap 1.1.0 {
   }
 
   provenance {
-    author  "A. Contributor"  key ed25519:...
-    created 2026-11-25
-    modified 2026-11-25
-    origin  written
-    licence CC-BY-4.0
+    author   "Validator fixture"  key ed25519:d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+    created  2026-11-25
+    modified 2026-12-02
+    origin   written
+    licence  CC-BY-4.0
   }
 }

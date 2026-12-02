@@ -1,0 +1,40 @@
+rs 0.2
+
+# Synthetic validator fixture, not a measured motion or a signed robot skill.
+# Same model as position-cup.yaml in this folder.
+
+skill position-cup 1.0.0 {
+  id      0192f3a4-7c1e-7b2a-9d4e-5a1f6c3b8e21
+  title   "Position a cup on a shelf"
+  class   RS 3.4
+  tags    object:cup domain:kitchen
+  needs   ArmMotion, GripperMotion, Camera
+
+  objects {
+    cup   : Cup { has rim : Edge }
+    shelf : Surface
+  }
+
+  pre     reachable(cup), reachable(shelf)
+  effect  on(cup, shelf)
+  success on(cup, shelf) and upright(cup) within 5 s
+  abort   force > 20 N
+
+  plan sequence {
+    position cup to shelf motion: approach force <= 10 N
+    check on(cup, shelf)
+  }
+
+  motion approach : dmp { frame shelf  dims 6  basis 1  duration 1 s  weights @weights }
+  data weights : f16[6] = [0, 0, 0, 0, 0, 0]
+
+  provenance {
+    author   "Validator fixture"  key ed25519:d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+    created  2026-10-31
+    modified 2026-10-31
+    origin   written
+    licence  CC-BY-4.0
+  }
+
+  ext acme { grip-mode: "soft", levels: [1, 2.5], tuned: true }
+}

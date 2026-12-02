@@ -4,7 +4,7 @@ RS is at an early draft stage, so the most useful contributions right now are re
 
 ## Ways to help
 
-- **Review the spec.** Open an issue for anything unclear, missing or wrong in [`spec/rs-spec-v0.1.md`](spec/rs-spec-v0.1.md). The "Open questions" section lists where input is most needed.
+- **Review the spec.** Open an issue for anything unclear, missing or wrong in [`spec/rs-spec-v0.2.md`](spec/rs-spec-v0.2.md). The "Open questions" section lists where input is most needed.
 - **Write an example skill.** Pick an everyday task and write it in the RS grammar. Examples show quickly where the format is too weak or too complicated.
 - **Propose a class code or capability.** Open an issue with the proposed code (for example `RS 6.3.2`), a name, a one-line definition and an example skill.
 - **Bring a robotics view.** If you work with robots, simulators, motion primitives or standards such as VDI 2860, your experience is very valuable.

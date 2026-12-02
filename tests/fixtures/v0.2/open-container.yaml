@@ -1,0 +1,85 @@
+# YAML form of examples/skills/open-container.rsk, written by write_document; the RS text and this file
+# must read to the same model (tests/test_rsk.py).
+rs: '0.2'
+skill: open-container
+version: 1.2.0
+id: 0192f3a5-0a10-7c44-8b1e-2f7d9e6a4c01
+title: Open a closed container
+class: RS 2.1.2
+tags:
+- object:bottle
+- object:jar
+- object:tin-can
+- domain:kitchen
+needs:
+- ArmMotion
+- Grasping
+- Camera
+uses:
+  open-crown-cap:
+    id: 0192f3a5-2c30-7e66-ad30-4f9b1a8c6e03
+    version: ^1.0
+  unscrew-cap:
+    id: 0192f3a5-1b20-7d55-9c2f-3e8a0f7b5d02
+    version: ^1.1
+  pull-ring-tab:
+    id: 0192f3a5-3d40-7f77-be41-5a0c2b9d7f04
+    version: ^1.0
+  open-tin-can:
+    id: 0192f3a5-4e50-7088-8f52-6b1d3c0e8a05
+    version: ^1.0
+objects:
+  box:
+    type: Container
+    parts:
+      closure: Closure
+pre:
+- closed(box)
+- reachable(box)
+effect:
+- open(box)
+success:
+  when: open(box)
+  within: 60 s
+abort: force > 80 N
+plan:
+  sequence:
+  - inspect:
+      what: box.closure
+  - select:
+      branches:
+      - when: is(box.closure, CrownCap)
+        do:
+          use:
+            skill: open-crown-cap
+            target: box
+      - when: is(box.closure, ScrewCap)
+        do:
+          use:
+            skill: unscrew-cap
+            target: box
+            on_fail:
+            - reason: not-a-screw-cap
+              do:
+                use:
+                  skill: open-crown-cap
+                  target: box
+      - when: is(box.closure, RingPull)
+        do:
+          use:
+            skill: pull-ring-tab
+            target: box
+      - when: is(box.closure, CanLid)
+        do:
+          use:
+            skill: open-tin-can
+            target: box
+  - check: open(box)
+provenance:
+  author:
+    name: Validator fixture
+    key: ed25519:d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+  created: 2026-10-28
+  modified: 2026-12-02
+  origin: written
+  licence: CC-BY-4.0

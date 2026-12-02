@@ -90,9 +90,9 @@ class ValidatorTests(unittest.TestCase):
         self.assertFalse(validate_text("a: 1\n---\na: 2").valid)
 
     def test_unsupported_format_and_unknown_rs_version_rejected(self):
-        self.assertEqual(validate_text("rs 0.1", "rsk").diagnostics[0].code, "input.format")
-        self.document["rs"] = "0.2"
-        self.assertError("schema.const")
+        self.assertEqual(validate_text("rs 0.2", "rsp").diagnostics[0].code, "input.format")
+        self.document["rs"] = "0.3"
+        self.assertError("schema.enum")
 
     def test_invalid_root_values_rejected(self):
         for value in (None, [], "", 1):
@@ -345,7 +345,7 @@ class ValidatorTests(unittest.TestCase):
             self.assertTrue(validate_file(path).valid)
             path.write_bytes(b" " * (MAX_BYTES + 1))
             self.assertEqual(validate_file(path).diagnostics[0].code, "input.limit")
-            self.assertEqual(validate_file(path.with_suffix(".rsk")).diagnostics[0].code, "input.format")
+            self.assertEqual(validate_file(path.with_suffix(".rsp")).diagnostics[0].code, "input.format")
 
     def test_invalid_documents_cannot_be_written(self):
         self.document["plan"] = {"inspect": {"what": "missing"}}
@@ -471,7 +471,7 @@ class ReasonableHumanTests(unittest.TestCase):
         self.document["profiles"][0]["name"] = "rs-child"
         self.assertError("profile.unknown")
         self.setUp()
-        self.document["profiles"][0]["version"] = "^1.0"
+        self.document["profiles"][0]["version"] = "latest"
         self.assertError("dependency.range")
 
     def test_profile_reference_shapes(self):

@@ -1,8 +1,10 @@
-rs 0.1
+rs 0.2
 
-# Example skill for RS v0.1.
+# Example skill in the RS v0.2 text form.
 # The motion weights below are placeholders ("..."). Real values come from
-# fitting the movement primitives to a demonstration.
+# fitting the movement primitives to a demonstration, so this file parses
+# but deliberately fails validation. bottle.cap.rim also needs a declared part.
+# grasp-object's ID is a placeholder until that skill is written.
 
 skill open-bottle-with-opener 1.0.0 {
   id      0192f3a4-7c1e-7b2a-9d4e-5a1f6c3b8e20   # global ID (UUID v7), same for all versions
@@ -13,6 +15,10 @@ skill open-bottle-with-opener 1.0.0 {
 
   needs   ArmMotion x2, GripperMotion x2, Grasping, ForceSensing, Camera
   limits  payload >= 1.0 kg, grip_force >= 40 N
+
+  uses {
+    grasp-object  0192f3a4-9a2b-7c3d-8e4f-5a6b7c8d9e01  ^1.0
+  }
 
   objects {
     bottle : Bottle       { has neck : Neck, cap : CrownCap }
@@ -25,8 +31,8 @@ skill open-bottle-with-opener 1.0.0 {
   abort   force > 80 N or not upright(bottle)
 
   plan sequence {
-    use grasp-object >=1.0 (target: bottle.neck, hand: left)
-    use grasp-object >=1.0 (target: opener.handle, hand: right)
+    use grasp-object (target: bottle.neck, hand: left)
+    use grasp-object (target: opener.handle, hand: right)
     position opener.lip to bottle.cap.rim  motion: approach
     retry 3 {
       rotate opener about opener.lip by 25 deg  motion: lever  force <= 40 N

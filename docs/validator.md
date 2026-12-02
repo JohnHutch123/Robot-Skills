@@ -1,12 +1,14 @@
-# RS authoring validator
+# RS reader, writer and authoring validator
 
-The Python package validates YAML and JSON source against **`rs-0.1-authoring-v1`**.
-This is an explicitly limited authoring profile for progressing toward v0.2, not
-a ratified v0.2 specification or permission to run a robot. It does not execute
+The Python package reads and writes RS sources in all three forms (`.rsk` text,
+YAML and JSON) and validates them against the **`rs-authoring-v2`** profile,
+which accepts `rs 0.1` sources and draft `rs 0.2` sources, skills and robot
+profiles. It follows the [v0.2 working draft](../spec/rs-spec-v0.2.md), not a
+ratified standard, and gives no permission to run a robot. It does not execute
 plans, resolve dependencies, verify signatures or certify motion accuracy.
 
 Robot safety remains the robot manufacturer's responsibility, as defined in the
-specification's [safety scope](../spec/rs-spec-v0.1.md#safety-scope-and-manufacturer-responsibility).
+specification's [safety scope](../spec/rs-spec-v0.2.md#safety-scope-and-manufacturer-responsibility).
 Validator success does not replace manufacturer safety controls or authorize
 execution.
 
@@ -26,17 +28,24 @@ Installing also provides `rs-validate` in the environment's `Scripts` directory.
 The package has two runtime dependencies: PyYAML and jsonschema. Reinstall after
 source changes, or use `pip install -e .` for development.
 
-The CLI accepts one or more `.yaml`, `.yml` or `.json` files. Exit codes are `0`
+The CLI accepts one or more `.rsk`, `.yaml`, `.yml` or `.json` files. Exit codes are `0`
 for a successful check, `1` for invalid/unreadable input (or warnings with
 `--warnings-as-errors`), and `2` for invalid CLI usage. Invalid files do not
 prevent the remaining files from being checked.
 
-The fixture uses synthetic zero weights and a public test key. It demonstrates
-format validity only; it is not a recorded trajectory or a signed skill. The
-older bottle example deliberately retains placeholder keys and weights and
-**fails** validation. Its `bottle.cap.rim` also needs an explicit part declaration
-in this profile. `.rsk`, `.rsp`, robot profiles and learning records are rejected,
-not silently parsed as YAML.
+To convert one valid file to another form, add `--emit rsk`, `--emit yaml` or
+`--emit json`; the converted source is printed to stdout:
+
+```powershell
+.\.venv\Scripts\python.exe -m robot_skills --emit yaml examples\skills\unscrew-cap.rsk
+```
+
+The fixtures use synthetic zero weights and a public test key (the RFC 8032
+test key). They demonstrate format validity only; they are not recorded
+trajectories or signed skills. The bottle example deliberately retains
+placeholder keys and weights and **fails** validation. Its `bottle.cap.rim` also
+needs an explicit part declaration. `.rsp` packets and learning records are
+rejected, not silently parsed.
 
 ## What is checked
 
@@ -60,8 +69,9 @@ The validator does not infer a type's parts or capabilities. Declare a nested
 part as `{type: CrownCap, parts: {rim: Edge}}`; a leaf part can simply be `Edge`.
 Unknown fields outside `ext` are errors. Optional `ext: {vendor: {...}}` content
 is preserved with an `extension.unchecked` warning, not treated as understood.
-There is no required-extension mechanism yet: behavior that depends on a vendor
-extension must not rely on this validator's success.
+A skill that depends on an extension lists it in `requires_ext`; this
+validator then refuses it, as the specification requires of any reader that
+does not understand the extension.
 
 An omitted `abort` produces a warning. Every `use` produces a
 `dependency.unresolved` warning even if it supplies an ID; there is no catalogue
@@ -75,7 +85,9 @@ to settle the eventual execution or binary standards:
 
 | Area | Supported form |
 | --- | --- |
-| Source version | `rs: "0.1"` only; not `0.2` |
+| Source version | `rs: "0.1"` or `rs: "0.2"`; `.rsk` files start with `rs 0.1` or `rs 0.2` |
+| Text form | The [grammar](../spec/rs-spec-v0.2.md#grammar-rules) of the v0.2 draft, for skills and robot profiles; one skill or robot per file |
+| Equivalence | `.rsk`, YAML and JSON read to one data model; `normalize()` gives conditions one canonical spelling so models from different forms compare equal |
 | Conditions | `not`, `and`, `or`, grouping; precedence is `not`, then `and`, then `or` |
 | Predicates | `upright`, `capped`, `reachable`, `open`, `closed` take one object reference; `on` and `in` take two; `is(object, Type)`; `holding(object, left/right)` |
 | Measurements | `force <comparison> number N` and `torque <comparison> number Nm`; comparisons are `<`, `<=`, `>`, `>=`, `==`, `!=` |
@@ -85,8 +97,11 @@ to settle the eventual execution or binary standards:
 | Action options | `to`, `about`, `in`: object references; `with`: `left/right`; `motion`: name; `force`: `<= quantity N`; `torque`: `<= quantity Nm`; `by`: `deg/rad` for `rotate/orient`, otherwise `m/mm`; `expect`: `force ~ quantity N` or `torque ~ quantity Nm`, not above the cap; `fail_on: {limit: reason, slip: reason}`, where `limit` needs a cap |
 | Reasonable Human caps | `force`/`torque` may be `<= rh.<action>.<level>` with level `weak` or `reasonable`; `twist` needs `rh.twist(d: <mm or m>).<level>`, 20 to 110 mm. The skill must list `profiles: [{name: rs-rh, version: range}]`. Values match [`profiles/rs-rh.yaml`](../profiles/rs-rh.yaml) 1.0 |
 | Failure reasons | `failures: [names]` lists the reasons a skill can fail with; every `fail_on` reason must be listed |
-| Calls | `use: {skill: name, version: range, id: optional UUID, target: optional object, hand: optional left/right, on_fail: [{reason: name, do: node}]}`; a reason may be handled once per call |
-| Ranges | Space-separated comparisons, e.g. `>=1.0 <2.0`; unsigned `major.minor` or `major.minor.patch`, no leading zeros; no caret, OR, wildcard or prerelease ranges |
+| Calls (rs 0.2) | `uses: {name: {id: UUID, version: range}}` lists every called skill once; `use: {skill: name, target: optional object, hand: optional left/right, on_fail: [{reason: name, do: node}]}` calls it. A call to a name missing from `uses` is an error, an unused entry a warning |
+| Calls (rs 0.1) | `use: {skill: name, version: range, id: optional UUID, target, hand, on_fail}`; `uses` is not allowed |
+| Ranges | Space-separated terms that must all hold: `>=1.0 <2.0`, `=1.2.3`, `^1.2`; unsigned `major.minor` or `major.minor.patch`, no leading zeros; no OR, wildcard or `latest`. Prereleases never satisfy a range yet |
+| Required extensions (rs 0.2) | `requires_ext: [vendor]`; each needs an `ext` block. This validator understands no extensions, so it reports `extension.unsupported` and refuses such a skill |
+| Robot profiles | `robot`, semantic `version` (rs 0.2), `body: {urdf or mjcf: file}`, `has: [capabilities]`, `limits` in `kg`, `m`/`mm` and `N`, `actions: all` or a list of verbs, optional `ext` |
 | Motions | DMP declarations only, with `frame`, `dims` (6 or 7), `basis`, `duration`, `weights` |
 | Data | `type: f16/f32/i16`, positive `count`, exactly one of `values: [numbers]` or `b64: string` |
 | Binary numeric source blocks | IEEE binary16/binary32 or signed int16, little-endian for this authoring profile only |
@@ -143,12 +158,12 @@ stdout. A JSON-mode result has the following envelope:
 ```json
 {
   "api_version": 1,
-  "profile": "rs-0.1-authoring-v1",
+  "profile": "rs-authoring-v2",
   "passed": true,
   "results": [
     {
       "file": "skill.yaml",
-      "profile": "rs-0.1-authoring-v1",
+      "profile": "rs-authoring-v2",
       "valid": true,
       "diagnostics": []
     }
@@ -167,5 +182,8 @@ errors under this profile; top-level `passed` also accounts for
 A future C ABI can wrap the same library using UTF-8 buffers with explicit
 lengths, a returned JSON diagnostic buffer, and an exported free function. It
 will need an explicit Python-runtime deployment/embedding strategy and ABI
-versioning. No DLL, C ABI, Delphi unit or `.rsk` reader/writer is implemented yet;
-those should not require duplicating the validation rules.
+versioning. No DLL, C ABI or Delphi unit is implemented yet; those should not
+require duplicating the validation rules. The `.rsk` reader in
+[`rsk.py`](../src/robot_skills/rsk.py) is a one-token-lookahead recursive-descent
+parser, so a native Delphi reader for the viewer can follow it line for line
+and be checked against the same fixtures.

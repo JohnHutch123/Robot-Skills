@@ -1,7 +1,7 @@
 # The same skill as open-bottle-with-opener.rsk, in the YAML form.
 # Motion weights are placeholders ("...").
 
-rs: "0.1"
+rs: "0.2"
 skill: open-bottle-with-opener
 version: 1.0.0
 id: 0192f3a4-7c1e-7b2a-9d4e-5a1f6c3b8e20
@@ -12,6 +12,8 @@ tags: [object:bottle, object:crown-cap, tool:bottle-opener, body:two-hands,
 
 needs: [ArmMotion x2, GripperMotion x2, Grasping, ForceSensing, Camera]
 limits: {payload: ">= 1.0 kg", grip_force: ">= 40 N"}
+uses:
+  grasp-object: {id: 0192f3a4-9a2b-7c3d-8e4f-5a6b7c8d9e01, version: ^1.0}
 
 objects:
   bottle: {type: Bottle, parts: {neck: Neck, cap: CrownCap}}
@@ -24,8 +26,8 @@ abort: "force > 80 N or not upright(bottle)"
 
 plan:
   sequence:
-    - use: {skill: grasp-object, version: ">=1.0", target: bottle.neck, hand: left}
-    - use: {skill: grasp-object, version: ">=1.0", target: opener.handle, hand: right}
+    - use: {skill: grasp-object, target: bottle.neck, hand: left}
+    - use: {skill: grasp-object, target: opener.handle, hand: right}
     - position: {what: opener.lip, to: bottle.cap.rim, motion: approach}
     - retry:
         times: 3
