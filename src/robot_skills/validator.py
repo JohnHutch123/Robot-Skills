@@ -260,6 +260,14 @@ def vocabulary() -> tuple[dict, dict]:
     return predicates["predicates"], types["types"]
 
 
+@lru_cache(maxsize=1)
+def capability_registry() -> tuple[dict, dict]:
+    """The packaged capability and action-verb registry (spec v0.2): (capabilities, verbs)."""
+    text = files("robot_skills").joinpath("vocabulary", "capabilities.yaml").read_text(encoding="utf-8")
+    registry = yaml.load(text, Loader=_Loader)
+    return registry["capabilities"], registry["verbs"]
+
+
 def type_ancestors(name: str) -> list[str]:
     """The type followed by its parents up to Object; empty if unknown."""
     types = vocabulary()[1]

@@ -1,0 +1,83 @@
+# RS capabilities and action verbs (spec v0.2, "Robot capabilities" and "Body adapter").
+# Capability names follow RoboEarth's SRDL, simplified to plain names.
+#
+# A capability counts as present on a robot when:
+#   - the robot profile lists it (with a count, default 1), or
+#   - it has "needs" and every one of them is present often enough; the
+#     count is how many complete sets the robot has (ArmMotion x2 and
+#     GripperMotion x2 give Grasping x2), or
+#   - another present capability is a "kind_of" it (Walking is a kind of
+#     BaseMotion).
+#
+# Each verb lists the capabilities a robot needs to perform it, and the body
+# calls a standard RS verb skill builds it from. A robot may implement a verb
+# natively instead; the capabilities are still required.
+registry: rs-capabilities
+version: 1.0.0
+
+capabilities:
+  BaseMotion:
+    meaning: The robot can move its whole body from place to place, on wheels or legs.
+  Walking:
+    meaning: The robot moves on legs.
+    kind_of: BaseMotion
+  ArmMotion:
+    meaning: One arm that can place its end effector at a pose within its reach.
+  GripperMotion:
+    meaning: One gripper or hand that can close on and open from an object.
+  FingerMotion:
+    meaning: One hand with individually controlled fingers.
+  Grasping:
+    meaning: One arm with a gripper, able to pick up and hold an object.
+    needs: [ArmMotion, GripperMotion]
+  Bimanual:
+    meaning: Two arms with grippers that can work on one object together.
+    needs: [ArmMotion x2, GripperMotion x2]
+  ForceSensing:
+    meaning: The robot measures force and torque at the hand, so it can obey caps and detect limits.
+  TactileSensing:
+    meaning: The robot senses contact and slip on the fingers or gripper pads.
+  Camera:
+    meaning: The robot sees the scene in colour or grey.
+  DepthCamera:
+    meaning: The robot measures distance to the scene (stereo, time of flight or structured light).
+  Microphone:
+    meaning: The robot hears speech and sounds.
+  Speaker:
+    meaning: The robot can speak.
+
+# Body calls: locate, evaluate, move, grasp, release, apply, read-wrench, say,
+# halt, status. Every verb also uses evaluate, status and halt.
+verbs:
+  # Storing
+  store:     {needs: [Grasping], calls: [locate, move, grasp, release]}
+  stack:     {needs: [Grasping], calls: [locate, move, grasp, release]}
+  retrieve:  {needs: [Grasping], calls: [locate, move, grasp, release]}
+  # Changing quantity
+  separate:  {needs: [Grasping], calls: [locate, move, grasp, release]}
+  allocate:  {needs: [Grasping], calls: [locate, move, grasp, release]}
+  combine:   {needs: [Grasping], calls: [locate, move, grasp, release]}
+  sort:      {needs: [Grasping], calls: [locate, move, grasp, release]}
+  # Moving
+  rotate:    {needs: [Grasping], calls: [locate, move]}
+  shift:     {needs: [Grasping], calls: [locate, move]}
+  orient:    {needs: [Grasping], calls: [locate, move]}
+  position:  {needs: [Grasping], calls: [locate, move]}
+  order:     {needs: [Grasping], calls: [locate, move, grasp, release]}
+  guide:     {needs: [Grasping], calls: [locate, move]}
+  convey:    {needs: [Grasping], calls: [locate, move]}
+  # Securing
+  hold:      {needs: [Grasping], calls: [locate, move, grasp]}
+  release:   {needs: [GripperMotion], calls: [release]}
+  clamp:     {needs: [Grasping], calls: [locate, move, grasp]}
+  unclamp:   {needs: [GripperMotion], calls: [release]}
+  # Checking
+  inspect:   {needs: [Camera], calls: [locate]}
+  measure:   {needs: [Camera], calls: [locate]}
+  count:     {needs: [Camera], calls: [locate]}
+  # RS additions
+  apply:     {needs: [ArmMotion, ForceSensing], calls: [locate, move, apply, read-wrench]}
+  walk:      {needs: [BaseMotion], calls: [locate, move]}
+  look-at:   {needs: [Camera], calls: [locate, move]}
+  say:       {needs: [Speaker], calls: [say]}
+  wait:      {needs: [], calls: []}

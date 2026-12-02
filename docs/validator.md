@@ -121,6 +121,14 @@ and prints CSV, for plotting or for a viewer. The golden files in
 [`tests/golden/`](../tests/golden/) are the conformance tests for any other
 motion implementation, such as a Delphi one.
 
+`python -m robot_skills.match robot.rsk skill.rsk --library examples/skills`
+(installed as `rs-match`) runs the catalogue match: it reports `match`,
+`partial`, `unchecked` or `no-match`, names each missing capability or limit,
+and lists every `select` and `fallback` branch. `--json` gives a structured
+result. It exits 0 when at least one complete path works on the robot. The
+runtime check, `robot_skills.match.preflight(skill, body)`, takes any
+`robot_skills.body.Body`, including `CBody` for an adapter in a shared library.
+
 Input is a single UTF-8 document (files may have a BOM), limited to 1 MiB,
 64 container levels and 50,000 values. YAML aliases, merge keys, explicit tags,
 duplicate keys, non-string mapping keys and non-JSON values are rejected.
@@ -189,8 +197,12 @@ errors under this profile; top-level `passed` also accounts for
 A future C ABI can wrap the same library using UTF-8 buffers with explicit
 lengths, a returned JSON diagnostic buffer, and an exported free function. It
 will need an explicit Python-runtime deployment/embedding strategy and ABI
-versioning. No DLL, C ABI or Delphi unit is implemented yet; those should not
-require duplicating the validation rules. The `.rsk` reader in
+versioning. No validator DLL or C ABI is implemented yet; it should not
+require duplicating the validation rules. (The robot side is different: the
+body adapter interface is already a C header,
+[`include/rs_body.h`](../include/rs_body.h), with a Delphi unit in
+[`bindings/delphi/RS.Body.pas`](../bindings/delphi/RS.Body.pas) whose record
+layout the tests check against C with Free Pascal.) The `.rsk` reader in
 [`rsk.py`](../src/robot_skills/rsk.py) is a one-token-lookahead recursive-descent
 parser, so a native Delphi reader for the viewer can follow it line for line
 and be checked against the same fixtures.
