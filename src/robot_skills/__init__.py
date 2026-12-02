@@ -1,5 +1,7 @@
-"""Robot Skills authoring validation; no execution or signature verification."""
+"""Robot Skills source reading, writing and validation; no execution or signature verification."""
 
+from .rsk import RskError, canonical_condition, normalize, read_rsk, write_rsk
+from .versions import RangeError, parse_range, satisfies
 from .validator import (
     Diagnostic,
     DocumentError,
@@ -12,6 +14,14 @@ from .validator import (
 )
 
 __all__ = [
+    "RangeError",
+    "RskError",
+    "canonical_condition",
+    "normalize",
+    "parse_range",
+    "read_rsk",
+    "satisfies",
+    "write_rsk",
     "Diagnostic",
     "DocumentError",
     "ValidationResult",

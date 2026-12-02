@@ -1,0 +1,24 @@
+# YAML form of examples/robots/generic-humanoid.rsk, written by write_document; the RS text and this file
+# must read to the same model (tests/test_rsk.py).
+rs: '0.2'
+robot: generic-humanoid
+version: 1.0.0
+body:
+  urdf: generic-humanoid.urdf
+has:
+- BaseMotion
+- Walking
+- ArmMotion x2
+- GripperMotion x2
+- Grasping
+- FingerMotion x2
+- ForceSensing
+- Camera
+- DepthCamera
+- Microphone
+- Speaker
+limits:
+  payload: 3.0 kg
+  reach: 0.7 m
+  grip_force: 60 N
+actions: all

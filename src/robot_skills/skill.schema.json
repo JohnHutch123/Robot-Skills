@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "RS 0.1 authoring profile, revision 1 (not an execution standard)",
+  "title": "RS authoring profile v2: rs 0.1 and draft 0.2 sources (not an execution standard)",
   "type": "object",
   "additionalProperties": false,
   "required": ["rs", "skill", "version", "id", "title", "class", "needs", "objects", "pre", "effect", "success", "plan", "provenance"],
   "properties": {
-    "rs": {"const": "0.1"},
+    "rs": {"enum": ["0.1", "0.2"]},
     "skill": {"$ref": "#/$defs/name"},
     "version": {"$ref": "#/$defs/semver"},
     "id": {"$ref": "#/$defs/uuid7"},
@@ -35,6 +35,15 @@
       }
     },
     "failures": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
+    "uses": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "type": "object", "required": ["id", "version"], "additionalProperties": false,
+        "properties": {"id": {"$ref": "#/$defs/uuid7"}, "version": {"type": "string", "minLength": 1}}
+      }
+    },
+    "requires_ext": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}},
     "objects": {
       "type": "object", "minProperties": 1,
       "propertyNames": {"$ref": "#/$defs/name"},
@@ -110,7 +119,7 @@
       "not": {"required": ["to", "about"]}
     },
     "use": {
-      "type": "object", "required": ["skill", "version"], "additionalProperties": false,
+      "type": "object", "required": ["skill"], "additionalProperties": false,
       "properties": {
         "skill": {"$ref": "#/$defs/name"},
         "id": {"$ref": "#/$defs/uuid7"},
