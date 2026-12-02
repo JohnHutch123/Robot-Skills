@@ -1,0 +1,122 @@
+# RS starter object types (spec v0.2, "Object types").
+# A tree of types. A skill written for a type also matches its subtypes, so
+# is(x, Closure) is true for a ScrewCap. Each type may list standard parts,
+# with the part's type; skills can name further parts of their own.
+# frame says where a type's coordinate frame sits: positions in metres,
+# right-handed axes. wikidata links a type to the global Wikidata vocabulary;
+# links are added as each one is checked, so most are still empty.
+registry: rs-object-types
+version: 1.0.0
+types:
+  Object:
+    meaning: Any physical thing.
+    frame: Origin at the centre of the object's bounding box; z up when the object is in its usual resting pose.
+
+  Container:
+    parent: Object
+    meaning: Something that holds contents and can be opened and closed.
+    frame: Origin at the centre of the base; z along the opening axis, pointing out through the opening.
+    parts: {body: Surface, closure: Closure}
+  Bottle:
+    parent: Container
+    meaning: A container with a narrow neck.
+    parts: {body: Surface, neck: Neck, cap: Closure}
+  Jar:
+    parent: Container
+    meaning: A wide-mouthed container with a lid.
+    parts: {body: Surface, lid: Closure}
+  Can:
+    parent: Container
+    meaning: A sealed metal container, such as a food tin or drink can.
+    parts: {body: Surface, lid: Closure}
+  Cup:
+    parent: Container
+    meaning: An open drinking vessel.
+    parts: {rim: Edge, handle: Handle}
+
+  Closure:
+    parent: Object
+    meaning: The part that seals a container.
+    frame: Origin at the centre of the outer face; z along the container's opening axis, pointing away from the container.
+  CrownCap:
+    parent: Closure
+    meaning: A crimped metal bottle cap, removed by levering.
+    parts: {rim: Edge}
+  ScrewCap:
+    parent: Closure
+    meaning: A threaded cap or lid, removed by turning anticlockwise.
+  RingPull:
+    parent: Closure
+    meaning: A lid opened by pulling a ring or tab.
+    parts: {tab: Handle}
+  CanLid:
+    parent: Closure
+    meaning: A sealed metal lid that needs a can opener.
+    parts: {rim: Edge}
+
+  Tool:
+    parent: Object
+    meaning: An object used to act on another object.
+    frame: Origin at the working point; x along the handle towards the working end.
+  BottleOpener:
+    parent: Tool
+    meaning: A lever for removing crown caps.
+    parts: {lip: Edge, handle: Handle}
+  Iron:
+    parent: Tool
+    meaning: A heated clothes iron.
+    frame: Origin at the centre of the soleplate; z normal to the soleplate, pointing up into the iron; x towards the tip.
+    parts: {soleplate: Surface, handle: Handle}
+
+  Garment:
+    parent: Object
+    meaning: An item of clothing.
+    frame: Origin at the centre of the garment laid flat, front up; z up; y towards the collar or waistband.
+  Shirt:
+    parent: Garment
+    meaning: A garment for the upper body with sleeves and a collar.
+    parts: {front: Surface, back: Surface, collar: Edge, left-sleeve: Garment, right-sleeve: Garment}
+
+  Support:
+    parent: Object
+    meaning: Something other objects rest on.
+  Surface:
+    parent: Support
+    meaning: A face of an object, or a flat area that things rest on.
+    frame: Origin at the centre of the face; z along the outward normal.
+  Shelf:
+    parent: Surface
+    meaning: A horizontal board for storing things.
+  Table:
+    parent: Surface
+    meaning: A table top.
+  IroningBoard:
+    parent: Surface
+    meaning: A padded board for ironing.
+    parts: {top: Surface}
+
+  Feature:
+    parent: Object
+    meaning: A named shape on an object that hands or tools act on.
+  Edge:
+    parent: Feature
+    meaning: A rim, lip or edge.
+    frame: Origin at the edge's mid-point; x along the edge; z along the outward normal of the face it bounds.
+  Handle:
+    parent: Feature
+    meaning: A part made for gripping.
+    frame: Origin at the centre of the grip; x along the handle.
+  Neck:
+    parent: Feature
+    meaning: The narrow part of a bottle below the opening.
+    frame: Origin on the bottle's axis at the middle of the neck; z along the bottle's axis, towards the opening.
+
+  Material:
+    parent: Object
+    meaning: Contents without a fixed shape.
+  Liquid:
+    parent: Material
+    meaning: A liquid, such as water.
+  Powder:
+    parent: Material
+    meaning: A powder or grains, such as sugar.

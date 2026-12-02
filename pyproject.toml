@@ -21,4 +21,4 @@ rs-validate = "robot_skills.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-robot_skills = ["*.json"]
+robot_skills = ["*.json", "vocabulary/*.yaml"]

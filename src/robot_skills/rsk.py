@@ -732,6 +732,8 @@ class _Parser:
             if not self.at(")"):
                 self.comma_list(argument)
             self.expect(")")
+        if self.accept("within"):
+            result["within"] = self.quantity()
         while self.at("on") and self.peek(1).text == "fail":
             self.next()
             self.next()
@@ -768,6 +770,8 @@ class _Parser:
                     self.error(f"A {option} cap is written {option} <= value.")
                 self.next()
                 result[option] = "<= " + self.cap()
+            elif option == "within":
+                result["within"] = self.quantity()
             elif option == "expect":
                 kind = self.word("force or torque")
                 self.expect("~")
@@ -939,10 +943,12 @@ def normalize(document):
         elif kind == "use" and isinstance(value, dict):
             if isinstance(value.get("version"), str):
                 value["version"] = space(value["version"])
+            if isinstance(value.get("within"), str):
+                value["within"] = space(value["within"])
             for handler in value.get("on_fail", []):
                 walk(handler.get("do"))
         elif kind in VERBS and isinstance(value, dict):
-            for field in ("by", "force", "torque", "expect"):
+            for field in ("by", "force", "torque", "expect", "within"):
                 if isinstance(value.get(field), str):
                     value[field] = space(value[field])
 
@@ -1036,6 +1042,8 @@ class _Writer:
             args = [f"{key}: {value[key]}" for key in ("id", "target", "hand") if key in value]
             if args:
                 text += " (" + ", ".join(args) + ")"
+            if "within" in value:
+                text += f" within {value['within']}"
             self.emit(indent, text)
             for handler in value.get("on_fail", []):
                 self.node(handler["do"], indent + 2, f"on fail({handler['reason']}): ")
@@ -1056,6 +1064,8 @@ class _Writer:
                 text += f" with {value['with']}"
             if "motion" in value:
                 text += f" motion: {value['motion']}"
+            if "within" in value:
+                text += f" within {value['within']}"
             self.emit(indent, text)
             more = pad + "    "
             for option in ("expect", "force", "torque"):
