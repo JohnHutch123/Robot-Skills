@@ -265,10 +265,10 @@ class ValidatorTests(unittest.TestCase):
         self.document["data"]["weights"]["b64"] = "AAAA"
         self.assertError("schema.oneOf")
 
-    def test_unimplemented_motion_kinds_rejected(self):
-        for kind in ("promp", "spline", "force"):
+    def test_motion_fields_must_match_their_kind(self):
+        for kind in ("promp", "spline", "force", "lissajous"):
             self.document["motions"]["approach"]["kind"] = kind
-            self.assertError("schema.const")
+            self.assertError("schema.oneOf" if kind != "lissajous" else "schema.enum")
 
     def test_provenance_key_dates_and_test_counts(self):
         self.document["provenance"]["author"]["key"] = "ed25519:..."

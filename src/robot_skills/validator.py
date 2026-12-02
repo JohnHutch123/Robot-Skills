@@ -21,6 +21,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from yaml.constructor import ConstructorError
 from yaml.events import AliasEvent
 
+from .motion import MotionError, evaluate
 from .rsk import RskError, read_rsk, write_rsk
 from .versions import SEMVER, RangeError, parse_range
 
@@ -425,6 +426,38 @@ class _Checks:
                     self.add("failure.undeclared", f"{path}/fail_on/{event}",
                              f"Failure reason is not listed in failures: {reason}")
 
+    def motion(self, name: str, motion: dict, path: str):
+        data = self.document.get("data", {})
+        fields = {"dmp": ("weights",), "promp": ("mean", "spread"),
+                  "spline": ("points",), "force": ("points",)}[motion["kind"]]
+        blocks = {}
+        for field in fields:
+            block = data.get(motion[field][1:])
+            if block is None:
+                self.add("reference.data", f"{path}/{field}", f"Unknown data block: {motion[field]}")
+                return
+            blocks[field] = block
+        if motion["kind"] in ("dmp", "promp"):
+            for field, block in blocks.items():
+                if block["count"] != motion["dims"] * motion["basis"]:
+                    self.add("motion.shape", f"{path}/{field}",
+                             f"{motion['kind'].upper()} {field} count must equal dims multiplied by basis.")
+                    return
+        else:
+            block = blocks["points"]
+            if block["type"] != "f32":
+                self.add("motion.precision", path + "/points", "Spline and force points need f32 so their times stay exact.")
+                return
+        if any(item.severity == "error" and (item.path.startswith(path) or item.path.startswith("/data/"))
+               for item in self.diagnostics):
+            return
+        try:
+            evaluate(motion, data)
+        except MotionError as error:
+            self.add("motion.data", path, str(error))
+        except (ValueError, binascii.Error):
+            self.add("motion.data", path, "Motion data could not be decoded.")
+
     def limit(self, text: str, quantity: str, unit: str, path: str):
         """Check a cap; return its value in N or Nm when known, else None."""
         text = text.strip()
@@ -557,11 +590,7 @@ class _Checks:
             path = "/motions/" + name
             self.ref(motion["frame"], path + "/frame")
             self.quantity(motion["duration"], {"s", "ms"}, path + "/duration")
-            block = self.document.get("data", {}).get(motion["weights"][1:])
-            if block is None:
-                self.add("reference.data", path + "/weights", f"Unknown data block: {motion['weights']}")
-            elif block["count"] != motion["dims"] * motion["basis"]:
-                self.add("motion.shape", path + "/weights", "DMP count must equal dims multiplied by basis.")
+            self.motion(name, motion, path)
         provenance = self.document["provenance"]
         if date.fromisoformat(provenance["modified"]) < date.fromisoformat(provenance["created"]):
             self.add("provenance.dates", "/provenance/modified", "Modified date precedes created date.")
@@ -748,9 +777,12 @@ def validate_text(text: str, format: Literal["yaml", "json", "rsk"] = "yaml") ->
     return validate_document(document)
 
 
+FORMATS_BY_SUFFIX = {".yaml": "yaml", ".yml": "yaml", ".json": "json", ".rsk": "rsk"}
+
+
 def validate_file(path: str | Path) -> ValidationResult:
     path = Path(path)
-    format = {".yaml": "yaml", ".yml": "yaml", ".json": "json", ".rsk": "rsk"}.get(path.suffix.lower())
+    format = FORMATS_BY_SUFFIX.get(path.suffix.lower())
     if format is None:
         return ValidationResult((Diagnostic("error", "input.format", "", "Expected a .rsk, .yaml, .yml or .json file; .rsp packets are not implemented yet."),))
     try:

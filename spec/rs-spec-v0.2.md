@@ -8,7 +8,7 @@ RS v0.2 is a working draft, not a stable standard. It keeps v0.1's one skill fil
 
 **Goal of v0.2:** a complete format that can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator is planned for v0.3, with MuJoCo as the simulator.
 
-**Done so far:** the complete grammar for skills and robot profiles, the shared data model, version ranges, the `uses` dependency table and required extensions ([Grammar rules](#grammar-rules)); how a plan runs, the predicate list and the object type tree ([Plan layer](#plan-layer)). A Python [reader, writer and validator](../docs/validator.md) implement them. No packet compiler or robot runtime is implemented yet; packet sizes are estimates, not measurements.
+**Done so far:** the complete grammar for skills and robot profiles, the shared data model, version ranges, the `uses` dependency table and required extensions ([Grammar rules](#grammar-rules)); how a plan runs, the predicate list and the object type tree ([Plan layer](#plan-layer)); exact motion maths with a reference evaluator and golden files ([Motion layer](#motion-layer)). A Python [reader, writer and validator](../docs/validator.md) implement them. No packet compiler or robot runtime is implemented yet; packet sizes are estimates, not measurements.
 
 Decisions built in: a new grammar with a YAML option; robot capabilities based on RoboEarth's SRDL; action words and class codes based on VDI 2860; class codes plus tags; variants that link to their parent; signed provenance. Licence: Apache 2.0 for this spec and its tools; library skills default to CC BY 4.0. Decided for v0.2 (2026-12-02): MuJoCo as the simulator; a small body-adapter interface with most action words built as standard skills; our own object type list linked to Wikidata; this repository as the master copy. Still open: execution and motion semantics, signing details and simulator tests (see [Open questions](#open-questions-for-v02)).
 
@@ -214,8 +214,9 @@ capability  = TYPE [ "x" INT ] ;                     (* written ArmMotion x2 *)
 limit       = WORD comparison quantity ;             (* payload >= 1.0 kg *)
 object      = TYPE [ "{" "has" part { "," part } "}" ] ;
 part        = NAME ":" object ;
-motion-field= "frame" reference | "dims" INT | "basis" INT
-            | "duration" quantity | "weights" data-ref ;   (* data-ref: @name *)
+motion-field= "frame" reference | "dims" INT | "basis" INT | "duration" quantity
+            | ( "weights" | "mean" | "spread" | "points" ) data-ref ;   (* data-ref: @name *)
+kind        = "dmp" | "promp" | "spline" | "force" ;
 provenance-field
             = "author" STRING "key" WORD
             | ( "created" | "modified" ) date
@@ -293,6 +294,7 @@ Each section appears at most once, except `profile`, `motion`, `data` and `ext`,
 | `hold cup with left within 2 s` | `hold: {what: cup, with: left, within: 2 s}` |
 | `use x (target: box) on fail(r): ...` | `use: {skill: x, target: box, on_fail: [{reason: r, do: ...}]}` |
 | `data w : f16[6] = [0, 0, 0, 0, 0, 0]` | `data: {w: {type: f16, count: 6, values: [0, 0, 0, 0, 0, 0]}}` |
+| `motion press : force { frame iron.soleplate duration 2 s points @p }` | `motions: {press: {kind: force, frame: iron.soleplate, duration: 2 s, points: "@p"}}` |
 
 Conversions are available from the command line: `rs-validate --emit yaml skill.rsk` prints the YAML form of a valid skill, and `--emit rsk` goes the other way.
 
@@ -536,20 +538,95 @@ skill unscrew-cap 1.1.0 {
 
 Motions describe where the hand or tool goes, relative to an object, never joint angles of a particular robot. Each robot's body adapter turns that path into its own joint moves (inverse kinematics), which is what lets one skill run on different bodies.
 
-### Motion kinds in v0.1
+The equations and constants below are exact, so two implementations given the same motion and data produce the same path. The Python [reference evaluator](../src/robot_skills/motion.py) implements them, and the [golden files](../tests/golden/) hold its output for five test motions. **An implementation conforms when it reproduces every golden file** to within 1 mm in position, 0.01 rad in orientation, 0.5 mm in gripper opening and 0.1 N or 0.01 Nm in force and torque.
+
+### Motion kinds
 
 | Kind | Stores | Typical size | Use for |
 | --- | --- | --- | --- |
 | `dmp` | Dynamic movement primitive: basis-function weights per dimension | 6 dims x 15 to 30 weights, about 200 to 400 bytes at f16 | Smooth movements that must adapt to a new start or goal |
 | `promp` | Probabilistic movement primitive: mean and spread of weights | About twice a `dmp` | Movements with natural variation, learned from several demonstrations |
-| `spline` | A few waypoints with times | 10 to 50 bytes per waypoint | Simple point-to-point moves, hand-written skills |
-| `force` | Force or torque profile over time | Similar to `spline` | Pressing, levering, ironing |
+| `spline` | A few waypoints with times | 32 or 36 bytes per waypoint | Simple point-to-point moves, hand-written skills |
+| `force` | Force and torque over time | 28 bytes per point | Pressing, levering, ironing |
 
-**Required fields:** `frame` (the object part the motion is relative to), `dims` (6 for position plus rotation; 7 if gripper opening is included), `duration`, and the numbers via `weights @name` or `points @name`.
+| Kind | Fields |
+| --- | --- |
+| `dmp` | `frame`, `dims` (6 or 7), `basis`, `duration`, `weights @data` |
+| `promp` | `frame`, `dims` (6 or 7), `basis`, `duration`, `mean @data`, `spread @data` |
+| `spline` | `frame`, `dims` (6 or 7), `duration`, `points @data` |
+| `force` | `frame`, `duration`, `points @data` |
 
-**Frames and units:** positions in metres, angles in radians internally (the text form accepts `deg`), right-handed axes with z up. Every named object part defines its own frame, so `bottle.cap` means "origin at the cap centre, z along the bottle axis".
+### Frames, units and dimensions
 
-**Data blocks:** `data <name> : <type>[<count>]` holds numbers as `f16`, `f32` or `i16`, written in base64 or as a list. f16 is the proposed default and halves the storage compared with f32, but quantizing motion weights does not guarantee a particular end-effector accuracy. Precision must be evaluated using the specified motion model and task tolerances; a skill that needs more numeric precision uses f32.
+- **Frame:** every motion is expressed in the frame of the object part named by `frame`, as defined in the [object types](#object-types). Positions are in metres and angles in radians, with right-handed axes.
+- **Dimensions:** 6 means position x, y, z plus 3 rotation dimensions. 7 adds the gripper opening in metres as the last dimension.
+- **Orientation** is a unit quaternion (w, x, y, z). Where it is stored as three numbers (DMP weights, ProMP values), those are the axes of a rotation vector.
+- **Numbers:** data blocks hold IEEE 754 values (binary16 for `f16`, binary32 for `f32`) or signed 16-bit integers, little-endian. A value written in a list is first rounded to the block's type, so a list and the same numbers in base64 mean exactly the same thing.
+- **Layout:** weights and means are stored dimension by dimension: all `basis` values for x, then for y, z, the three rotation dimensions and the gripper.
+
+### Timing
+
+The reference integrates with a fixed step of 1 ms and samples at 100 Hz, from t = 0 to exactly the motion's `duration`. Robots may integrate at any rate that stays within the tolerances above.
+
+### `dmp`: dynamic movement primitive
+
+A discrete DMP after Ijspeert et al. (2013), with orientation handled as a quaternion DMP after Ude et al. (2014). It moves from the robot's current pose (the **start**, expressed in the motion's frame) to a **goal**. The goal is the pose of the action's target (`to`) in the frame, or the frame's origin when the action has no target.
+
+Constants: αz = 25, βz = αz / 4 = 6.25, αx = ln 100 ≈ 4.605, τ = `duration` in seconds.
+
+Phase, position and gripper dimensions, each with its own weights:
+
+```math
+\tau \dot{x} = -\alpha_x x, \qquad
+\tau \dot{z} = \alpha_z\big(\beta_z (g - y) - z\big) + f(x), \qquad
+\tau \dot{y} = z
+```
+
+Orientation, with η the scaled angular velocity:
+
+```math
+\tau \dot{\eta} = \alpha_z\big(\beta_z \, 2\log(q_g \bar{q}) - \eta\big) + f_o(x), \qquad
+q(t + \Delta t) = \exp\!\Big(\frac{\Delta t}{2\tau}\,\eta\Big)\, q(t)
+```
+
+Forcing term for each dimension, with N = `basis` weights wᵢ:
+
+```math
+f(x) = x \, \frac{\sum_i \psi_i(x)\, w_i}{\sum_i \psi_i(x)}, \qquad
+\psi_i(x) = \exp\!\big(-h_i (x - c_i)^2\big)
+```
+
+The centres are spaced evenly in time, cᵢ = exp(−αx (i − 1) / (N − 1)) for i = 1 … N. The widths are hᵢ = 1 / (cᵢ₊₁ − cᵢ)², and h_N = h_{N−1}. With N = 1, c₁ = 1 and h₁ = 1. log and exp are the quaternion logarithm and exponential, where log(cos θ, sin θ **u**) = θ**u**, taken the short way round. The forcing term is **not** scaled by (g − y₀). Weights are absolute values in the motion's frame, which avoids the known failure when the start equals the goal.
+
+At start, z = 0, η = 0 and x = 1. Each 1 ms step uses explicit Euler with the values at the start of the step. At the end of `duration` the phase is 0.01, and the motion has nearly reached the goal. A robot **may** keep integrating for up to half the duration again so that it settles.
+
+### `promp`: probabilistic movement primitive
+
+After Paraschos et al. (2013). With phase φ = t / `duration` and N = `basis`, each dimension d is a weighted sum of normalized Gaussians:
+
+```math
+y_d(\phi) = \sum_i \Phi_i(\phi)\, \mu_{d,i}, \qquad
+\Phi_i(\phi) = \frac{b_i(\phi)}{\sum_j b_j(\phi)}, \qquad
+b_i(\phi) = \exp\!\Big(-\frac{(\phi - c_i)^2}{2\sigma^2}\Big)
+```
+
+Here cᵢ = (i − 1)/(N − 1) and σ = 1/(N − 1); with N = 1, Φ₁ = 1. `mean` holds the μ values and `spread` holds one standard deviation per weight. The spread of the path is the square root of Σᵢ (Φᵢ sᵢ)², with the weights treated as independent. The robot follows the mean path. The spread tells it how far it may adapt, for example to pass through a via point. The rotation dimensions are a rotation vector **r**, and the orientation is exp(**r**/2).
+
+### `spline`: timed waypoints
+
+`points` holds rows of t, x, y, z, qw, qx, qy, qz, plus the gripper opening when `dims` is 7. Times start at 0, increase strictly and end at `duration`. Positions and the gripper follow a cubic Hermite curve. The tangent at an inner waypoint k is (p_{k+1} − p_{k−1}) / (t_{k+1} − t_{k−1}), and the tangents at the first and last waypoints are zero, so the motion starts and ends at rest. Orientation follows a slerp between neighbouring waypoints, the short way round. Quaternions **must** be unit length to within 0.001.
+
+### `force`: force and torque profile
+
+`points` holds rows of t, fx, fy, fz, τx, τy, τz in N and Nm, along the frame's axes. The values are interpolated linearly. They are set points for the robot's force controller, which keeps the action's `force` and `torque` caps and the Reasonable Human rules in charge.
+
+### Data blocks and checks
+
+`data <name> : <type>[<count>]` holds numbers as `f16`, `f32` or `i16`, written in base64 or as a list. f16 is the default for weights and halves the storage compared with f32. Quantizing weights does not guarantee a particular end-effector accuracy, so check against the task's tolerances, and use f32 where more precision is needed. **Spline and force points must be f32**, because their times have to be exact.
+
+The validator checks that every motion names existing data blocks, that the counts match (`dims × basis` for `dmp` and `promp`), that ProMP spreads are not negative, and that spline and force rows are complete, timed correctly and, for splines, have unit quaternions.
+
+To look at a motion, `python -m robot_skills.motion skill.rsk approach` prints its samples as CSV, ready to load into a viewer.
 
 ## Robot capabilities
 
@@ -713,7 +790,7 @@ These are being answered in seven pull requests, in order: data model and gramma
 
 - [x] **Executable format:** complete grammar for skills and robot profiles, one normalized data model shared by `.rsk`, YAML and JSON, version ranges with `^`, `uses` tables that call skills by global ID, and `requires-ext` for mandatory extensions. Valid fixtures and round-trip tests are in `tests/`.
 - [x] **Execution semantics:** ticks with running, success and failure; built-in failure reasons; abort checked first on every tick across the whole call stack; unknown answers take the cautious side; `within` time limits; retry, cancellation and halting; no shared hands in `parallel` ([How a plan runs](#how-a-plan-runs)).
-- [ ] **Motion interoperability:** define DMP/ProMP equations and parameters, orientation representation, spline/force layouts, numeric byte order and validity checks; weights and dimension counts alone do not define a portable trajectory.
+- [x] **Motion interoperability:** exact DMP, ProMP, spline and force equations and constants, quaternion orientation, little-endian data layout, validity checks, a reference evaluator and golden files with conformance tolerances ([Motion layer](#motion-layer)).
 - [ ] **Capability matching:** define count-aware inference and branch/dependency requirements. Distinguish catalogue candidates from runtime checks of physical limits, actions and the actual scene.
 - [ ] **Publication and trust:** fix payload versus envelope hashing, COSE details, key trust and revocation, dependency pinning, and the simulator result required before listing. Define SemVer prerelease ordering and how the database's version columns are kept consistent.
 - [x] **Predicates:** a registry of 16 starter predicates, each with arguments, meaning, default tolerance and a simulator ground truth; robots answer true, false or unknown ([Predicates](#predicates)).
@@ -722,13 +799,16 @@ These are being answered in seven pull requests, in order: data model and gramma
 - [ ] **Body adapter interface:** the exact calls a robot must provide for each VDI 2860 verb. This becomes the porting guide for robot makers.
 - [ ] **CBOR key table:** fix the integer key for every field.
 - [ ] **Reasonable Human data:** add sourced pinch and fingertip values, replace the twist diameter scaling with small-cap measurements, and replace the EN 1005-3 15th-percentile push, pull and grip values with adult means. Decide whether older-adult and child-safe profiles are needed.
-- [ ] **Translations of VDI 2860 terms:** confirm the English verb names against the German terms of VDI 2860:1990-05 (withdrawn, German only), and list each German term beside its English verb.
+- [ ] **Translations of VDI 2860 terms:** on hold until the expected new edition of VDI 2860 is published (possibly February 2027). Then confirm the English verb names against its terms and list each German term beside its English verb. Until then the English names are provisional.
 
 ## References
 
 - [VDI 2860:1990-05, Montage- und Handhabungstechnik; Handhabungsfunktionen, Handhabungseinrichtungen; Begriffe, Definitionen, Symbole](https://www.dinmedia.de/en/technical-rule/vdi-2860/847032) (withdrawn; German only)
 - [KnowRob SRDL tutorial](https://knowrob.org/srdl2_tutorial)
 - [The RoboEarth language](https://ai.uni-bremen.de/papers/tenorth12roboearth.pdf), Tenorth et al.
+- Ijspeert, Nakanishi, Hoffmann, Pastor and Schaal, "Dynamical Movement Primitives: Learning Attractor Models for Motor Behaviors", Neural Computation 25(2), 2013
+- Ude, Nemec, Petrič and Morimoto, "Orientation in Cartesian space dynamic movement primitives", IEEE ICRA 2014
+- Paraschos, Daniel, Peters and Neumann, "Probabilistic Movement Primitives", NeurIPS 2013
 - [RFC 8949, CBOR](https://www.rfc-editor.org/rfc/rfc8949) and [RFC 9052, COSE](https://www.rfc-editor.org/rfc/rfc9052)
 - [Prior art and storage options](../docs/prior-art.md)
 - [Library database design](../docs/library-database.md): how the open library stores, ranks and retrieves skills
