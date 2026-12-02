@@ -189,17 +189,30 @@
         "look-at": {"$ref": "#/$defs/action"}
       }
     },
+    "dataRef": {"type": "string", "pattern": "^@[a-z][a-z0-9_-]*$(?![\\s\\S])"},
     "motion": {
-      "type": "object", "required": ["kind", "frame", "dims", "basis", "duration", "weights"],
-      "additionalProperties": false,
+      "type": "object", "required": ["kind", "frame", "duration"],
       "properties": {
-        "kind": {"const": "dmp"},
+        "kind": {"enum": ["dmp", "promp", "spline", "force"]},
         "frame": {"$ref": "#/$defs/ref"},
         "dims": {"enum": [6, 7]},
         "basis": {"type": "integer", "minimum": 1},
         "duration": {"type": "string"},
-        "weights": {"type": "string", "pattern": "^@[a-z][a-z0-9_-]*$(?![\\s\\S])"}
-      }
+        "weights": {"$ref": "#/$defs/dataRef"},
+        "mean": {"$ref": "#/$defs/dataRef"},
+        "spread": {"$ref": "#/$defs/dataRef"},
+        "points": {"$ref": "#/$defs/dataRef"}
+      },
+      "oneOf": [
+        {"properties": {"kind": {"const": "dmp"}}, "required": ["dims", "basis", "weights"],
+         "propertyNames": {"enum": ["kind", "frame", "dims", "basis", "duration", "weights"]}},
+        {"properties": {"kind": {"const": "promp"}}, "required": ["dims", "basis", "mean", "spread"],
+         "propertyNames": {"enum": ["kind", "frame", "dims", "basis", "duration", "mean", "spread"]}},
+        {"properties": {"kind": {"const": "spline"}}, "required": ["dims", "points"],
+         "propertyNames": {"enum": ["kind", "frame", "dims", "duration", "points"]}},
+        {"properties": {"kind": {"const": "force"}}, "required": ["points"],
+         "propertyNames": {"enum": ["kind", "frame", "duration", "points"]}}
+      ]
     },
     "data": {
       "type": "object", "required": ["type", "count"], "additionalProperties": false,

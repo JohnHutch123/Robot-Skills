@@ -105,7 +105,7 @@ to settle the eventual execution or binary standards:
 | Ranges | Space-separated terms that must all hold: `>=1.0 <2.0`, `=1.2.3`, `^1.2`; unsigned `major.minor` or `major.minor.patch`, no leading zeros; no OR, wildcard or `latest`. Prereleases never satisfy a range yet |
 | Required extensions (rs 0.2) | `requires_ext: [vendor]`; each needs an `ext` block. This validator understands no extensions, so it reports `extension.unsupported` and refuses such a skill |
 | Robot profiles | `robot`, semantic `version` (rs 0.2), `body: {urdf or mjcf: file}`, `has: [capabilities]`, `limits` in `kg`, `m`/`mm` and `N`, `actions: all` or a list of verbs, optional `ext` |
-| Motions | DMP declarations only, with `frame`, `dims` (6 or 7), `basis`, `duration`, `weights` |
+| Motions | `dmp` (`frame`, `dims` 6 or 7, `basis`, `duration`, `weights`), `promp` (`mean` and `spread` instead of `weights`), `spline` (`frame`, `dims`, `duration`, `points`) and `force` (`frame`, `duration`, `points`). Counts must match `dims × basis`; spline and force points must be f32 and are checked by the [reference evaluator](../src/robot_skills/motion.py) for timing and unit quaternions |
 | Data | `type: f16/f32/i16`, positive `count`, exactly one of `values: [numbers]` or `b64: string` |
 | Binary numeric source blocks | IEEE binary16/binary32 or signed int16, little-endian for this authoring profile only |
 | Provenance | ISO date strings, `origin: written/recorded/learned`, hexadecimal 32-byte `ed25519:` public key, licence; optional `parent`, `robot`, `region`, `tested` |
@@ -113,9 +113,13 @@ to settle the eventual execution or binary standards:
 Other action-specific contracts (for example whether `position` requires `to`)
 remain unspecified. Accepted action shapes do not establish that the action
 is meaningful or implementable. `is` checks argument syntax, not membership
-in an agreed object ontology. Unknown predicates, ProMPs, splines, force-motion
-layouts, models and detailed recording-origin blocks are rejected rather than
-given incomplete success-shaped validation.
+in an agreed object ontology. Unknown predicates, models and detailed recording-origin
+blocks are rejected rather than given incomplete success-shaped validation.
+
+`python -m robot_skills.motion skill.rsk <motion>` samples one motion at 100 Hz
+and prints CSV, for plotting or for a viewer. The golden files in
+[`tests/golden/`](../tests/golden/) are the conformance tests for any other
+motion implementation, such as a Delphi one.
 
 Input is a single UTF-8 document (files may have a BOM), limited to 1 MiB,
 64 container levels and 50,000 values. YAML aliases, merge keys, explicit tags,

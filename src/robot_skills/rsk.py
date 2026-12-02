@@ -496,6 +496,8 @@ class _Parser:
         fields = {
             "frame": self.reference, "dims": self.integer, "basis": self.integer,
             "duration": self.quantity, "weights": lambda: self.word("@data-name"),
+            "mean": lambda: self.word("@data-name"), "spread": lambda: self.word("@data-name"),
+            "points": lambda: self.word("@data-name"),
         }
         self.expect("{")
         self.skip_breaks()
@@ -1108,7 +1110,7 @@ class _Writer:
             self.emit(1, f"abort {d['abort']}")
         self.node(d["plan"], 1, "plan ")
         for name, motion in d.get("motions", {}).items():
-            fields = " ".join(f"{key} {motion[key]}" for key in ("frame", "dims", "basis", "duration", "weights") if key in motion)
+            fields = " ".join(f"{key} {motion[key]}" for key in ("frame", "dims", "basis", "duration", "weights", "mean", "spread", "points") if key in motion)
             self.emit(1, f"motion {name} : {motion['kind']} {{ {fields} }}")
         for name, block in d.get("data", {}).items():
             head = f"data {name} : {block['type']}[{block['count']}] = "

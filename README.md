@@ -89,7 +89,7 @@ The full example is in [`examples/skills/`](examples/skills/).
 
 ### Toward v0.2
 
-v0.2's goal is a complete format: any skill can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator (MuJoCo) follows in v0.3. The [v0.2 checklist](spec/rs-spec-v0.2.md#open-questions-for-v02) tracks the work. Done so far: the complete `.rsk` grammar, one data model for `.rsk`, YAML and JSON, version ranges and `uses` dependency tables, with a [Python reader, writer and validator](docs/validator.md). Still to come: plan execution rules, motion maths, capability matching and the body adapter interface, the test-scene format, the packet format and signing, and the ironing example.
+v0.2's goal is a complete format: any skill can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator (MuJoCo) follows in v0.3. The [v0.2 checklist](spec/rs-spec-v0.2.md#open-questions-for-v02) tracks the work. Done so far: the complete `.rsk` grammar, one data model for `.rsk`, YAML and JSON, version ranges and `uses` dependency tables, with a [Python reader, writer and validator](docs/validator.md). Also done: how a plan runs, the predicate and object type registries, and exact motion maths with a reference evaluator and golden files. Still to come: capability matching and the body adapter interface, the test-scene format, the packet format and signing, and the ironing example.
 
 Python is the initial reference toolchain. The plain-data read/write API and structured CLI diagnostics allow a later Delphi interface, potentially through a C ABI, without a second implementation of the rules. The bottle examples are explanatory rather than demonstrated motions.
 
