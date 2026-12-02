@@ -64,7 +64,9 @@ The full example is in [`examples/skills/`](examples/skills/).
 | [`profiles/`](profiles/) | Reference profiles skills cite, starting with the [Reasonable Human](profiles/rs-rh.yaml) force and torque values |
 | [`docs/library-database.md`](docs/library-database.md) | Design of the open skill library: global IDs, fast lookup, ratings, usage and comments |
 | [`library/`](library/) | SQL schema, example queries and sample data for the library (PostgreSQL) |
-| [`src/robot_skills/`](src/robot_skills/) | Python `.rsk` reader and writer, validator, CLI and packaged JSON Schemas |
+| [`src/robot_skills/`](src/robot_skills/) | Python `.rsk` reader and writer, validator, motion evaluator, capability matcher, CLI and packaged JSON Schemas |
+| [`include/rs_body.h`](include/rs_body.h) | The body adapter interface in C: the ten calls a robot maker implements |
+| [`bindings/delphi/`](bindings/delphi/) | Delphi translation of the body adapter interface |
 | [`docs/validator.md`](docs/validator.md) | Installation, supported profile, read/write API and future Delphi/C boundary |
 | [`docs/reasonable-human.md`](docs/reasonable-human.md) | Findings behind the Reasonable Human profile: existing standards and strength data |
 | [`tests/`](tests/) | Reader, writer and validator tests, and synthetic valid source fixtures |
@@ -89,7 +91,7 @@ The full example is in [`examples/skills/`](examples/skills/).
 
 ### Toward v0.2
 
-v0.2's goal is a complete format: any skill can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator (MuJoCo) follows in v0.3. The [v0.2 checklist](spec/rs-spec-v0.2.md#open-questions-for-v02) tracks the work. Done so far: the complete `.rsk` grammar, one data model for `.rsk`, YAML and JSON, version ranges and `uses` dependency tables, with a [Python reader, writer and validator](docs/validator.md). Also done: how a plan runs, the predicate and object type registries, and exact motion maths with a reference evaluator and golden files. Still to come: capability matching and the body adapter interface, the test-scene format, the packet format and signing, and the ironing example.
+v0.2's goal is a complete format: any skill can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator (MuJoCo) follows in v0.3. The [v0.2 checklist](spec/rs-spec-v0.2.md#open-questions-for-v02) tracks the work. Done so far: the complete `.rsk` grammar, one data model for `.rsk`, YAML and JSON, version ranges and `uses` dependency tables, with a [Python reader, writer and validator](docs/validator.md). Also done: how a plan runs, the predicate and object type registries, exact motion maths with a reference evaluator and golden files, two-stage capability matching, and the body adapter interface in C, Delphi and Python. Still to come: the test-scene format, the packet format and signing, and the ironing example.
 
 Python is the initial reference toolchain. The plain-data read/write API and structured CLI diagnostics allow a later Delphi interface, potentially through a C ABI, without a second implementation of the rules. The bottle examples are explanatory rather than demonstrated motions.
 

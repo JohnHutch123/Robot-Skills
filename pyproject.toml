@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 rs-validate = "robot_skills.cli:main"
+rs-match = "robot_skills.match:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

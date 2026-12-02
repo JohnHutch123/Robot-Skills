@@ -1,5 +1,6 @@
 """Robot Skills source reading, writing and validation; no execution or signature verification."""
 
+from .match import Library, MatchReport, match, preflight
 from .rsk import RskError, canonical_condition, normalize, read_rsk, write_rsk
 from .versions import RangeError, parse_range, satisfies
 from .validator import (
@@ -14,6 +15,10 @@ from .validator import (
 )
 
 __all__ = [
+    "Library",
+    "MatchReport",
+    "match",
+    "preflight",
     "RangeError",
     "RskError",
     "canonical_condition",

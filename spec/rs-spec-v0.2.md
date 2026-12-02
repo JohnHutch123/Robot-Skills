@@ -8,9 +8,9 @@ RS v0.2 is a working draft, not a stable standard. It keeps v0.1's one skill fil
 
 **Goal of v0.2:** a complete format that can be parsed, validated, compiled to a signed packet and verified. Running skills in a simulator is planned for v0.3, with MuJoCo as the simulator.
 
-**Done so far:** the complete grammar for skills and robot profiles, the shared data model, version ranges, the `uses` dependency table and required extensions ([Grammar rules](#grammar-rules)); how a plan runs, the predicate list and the object type tree ([Plan layer](#plan-layer)); exact motion maths with a reference evaluator and golden files ([Motion layer](#motion-layer)). A Python [reader, writer and validator](../docs/validator.md) implement them. No packet compiler or robot runtime is implemented yet; packet sizes are estimates, not measurements.
+**Done so far:** the complete grammar for skills and robot profiles, the shared data model, version ranges, the `uses` dependency table and required extensions ([Grammar rules](#grammar-rules)); how a plan runs, the predicate list and the object type tree ([Plan layer](#plan-layer)); exact motion maths with a reference evaluator and golden files ([Motion layer](#motion-layer)); two-stage capability matching ([Robot capabilities](#robot-capabilities)) and the ten-call body adapter interface in C and Delphi ([Body adapter](#body-adapter)). A Python [reader, writer and validator](../docs/validator.md) implement them. No packet compiler or plan engine is implemented yet; packet sizes are estimates, not measurements.
 
-Decisions built in: a new grammar with a YAML option; robot capabilities based on RoboEarth's SRDL; action words and class codes based on VDI 2860; class codes plus tags; variants that link to their parent; signed provenance. Licence: Apache 2.0 for this spec and its tools; library skills default to CC BY 4.0. Decided for v0.2 (2026-12-02): MuJoCo as the simulator; a small body-adapter interface with most action words built as standard skills; our own object type list linked to Wikidata; this repository as the master copy. Still open: execution and motion semantics, signing details and simulator tests (see [Open questions](#open-questions-for-v02)).
+Decisions built in: a new grammar with a YAML option; robot capabilities based on RoboEarth's SRDL; action words and class codes based on VDI 2860; class codes plus tags; variants that link to their parent; signed provenance. Licence: Apache 2.0 for this spec and its tools; library skills default to CC BY 4.0. Decided for v0.2 (2026-12-02): MuJoCo as the simulator; a small body-adapter interface with most action words built as standard skills; our own object type list linked to Wikidata; this repository as the master copy. Still open: signing details and simulator tests (see [Open questions](#open-questions-for-v02)).
 
 Keywords **must**, **should** and **may** carry their usual standards meaning: required, recommended, optional.
 
@@ -470,7 +470,7 @@ The chooser deliberately has no `else`: an unsupported closure makes `select` fa
 
 ### Action words (from VDI 2860)
 
-Every action leaf **must** use one of these verbs. They are the shared vocabulary, so a robot only needs to implement this list once to run any skill. English names are working translations of the handling functions in VDI 2860:1990-05. That guideline has since been withdrawn without a named successor; RS uses it only as a source of vocabulary, not as a requirement. The English names are provisional until checked against the German terms.
+Every action leaf **must** use one of these verbs. They are the shared vocabulary. A robot does not implement them one by one: it implements the ten [body adapter](#body-adapter) calls, and each verb is built from those. English names are working translations of the handling functions in VDI 2860:1990-05. That guideline has since been withdrawn without a named successor; RS uses it only as a source of vocabulary, not as a requirement. The English names are provisional until checked against the German terms.
 
 | VDI 2860 group | RS verbs | Example |
 | --- | --- | --- |
@@ -630,7 +630,7 @@ To look at a motion, `python -m robot_skills.motion skill.rsk approach` prints i
 
 ## Robot capabilities
 
-Each robot publishes a short profile; a skill runs only if every `needs` entry and `limits` value is met. The capability names come from RoboEarth's [SRDL](https://knowrob.org/srdl2_tutorial), simplified to plain names. Example: [`examples/robots/generic-humanoid.rsk`](../examples/robots/generic-humanoid.rsk).
+Each robot publishes a short profile: what it has, its physical limits and the action verbs it implements natively. A skill states what it needs. The capability names come from RoboEarth's [SRDL](https://knowrob.org/srdl2_tutorial), simplified to plain names, and are listed in the registry [`capabilities.yaml`](../src/robot_skills/vocabulary/capabilities.yaml), version 1.0.0. Example: [`examples/robots/generic-humanoid.rsk`](../examples/robots/generic-humanoid.rsk).
 
 ```text
 rs 0.2
@@ -640,15 +640,107 @@ robot generic-humanoid 1.0.0 {
   has     BaseMotion, Walking, ArmMotion x2, GripperMotion x2, Grasping,
           FingerMotion x2, ForceSensing, Camera, DepthCamera, Microphone, Speaker
   limits  payload 3.0 kg, reach 0.7 m, grip_force 60 N
-  actions all                              # implements every action verb
+  actions all                              # implements every action verb natively
 }
 ```
 
-A robot profile has a semantic version, a body file (`urdf` or `mjcf`), the capabilities it has with counts, its physical limits and the action verbs it implements (`all` or a list). Its grammar is part of [Grammar rules](#grammar); the [robot schema](../src/robot_skills/robot.schema.json) defines its data model.
+A robot profile has a semantic version, a body file (`urdf` or `mjcf`), the capabilities it has with counts, its physical limits and the action verbs it implements natively (`all` or a list). Its grammar is part of [Grammar rules](#grammar); the [robot schema](../src/robot_skills/robot.schema.json) defines its data model.
 
-**Matching rule (from SRDL):** a capability counts as present if the profile lists it, or if everything it depends on is present (for example `Grasping` needs `ArmMotion` and `GripperMotion`). If a need is missing, the robot reports exactly which one, so the library can suggest a variant that avoids it, such as a one-handed version.
+| Capability | Meaning | Implied by |
+| --- | --- | --- |
+| `BaseMotion` | Moves the whole body from place to place, on wheels or legs | `Walking` |
+| `Walking` | Moves on legs | |
+| `ArmMotion` | One arm that can place its end effector within reach | |
+| `GripperMotion` | One gripper or hand that can close and open | |
+| `FingerMotion` | One hand with individually controlled fingers | |
+| `Grasping` | One arm with a gripper, able to pick up and hold | `ArmMotion` + `GripperMotion`, per set |
+| `Bimanual` | Two arms with grippers working on one object | `ArmMotion x2` + `GripperMotion x2`, per set |
+| `ForceSensing` | Measures force and torque at the hand | |
+| `TactileSensing` | Senses contact and slip on fingers or pads | |
+| `Camera`, `DepthCamera` | Sees the scene; measures distance | |
+| `Microphone`, `Speaker` | Hears; speaks | |
 
-**Starter list:** `BaseMotion`, `Walking`, `ArmMotion`, `GripperMotion`, `FingerMotion`, `Grasping`, `Bimanual`, `ForceSensing`, `TactileSensing`, `Camera`, `DepthCamera`, `Microphone`, `Speaker`. New names are added through the same review process as class codes.
+**Counting (from SRDL).** A capability is present `n` times when the profile lists it `n` times (no count means 1), or when the robot has `n` complete sets of what it is made of: `ArmMotion x2` and `GripperMotion x2` give `Grasping x2` and `Bimanual x1`, while `ArmMotion x2` and `GripperMotion x1` give only `Grasping x1`. Listing a composite capability also brings its parts: a profile that lists `Grasping x2` has two arms and two grippers. `Walking` counts as `BaseMotion`. New names are added to the registry by review, like class codes.
+
+### Capability matching
+
+Matching happens in two stages, because a library has to filter skills without a robot present, but only the robot can see the actual scene.
+
+**1. Catalogue match** uses only the skill, the robot profile and the skills it calls. It needs no robot, so the library runs it to filter and rank. A skill matches when all of these hold:
+
+- Every entry in `needs` is present, with its count.
+- The plan's hands are present. A plan that names `n` different hands in `with` and `hand:` needs `ArmMotion xn` and `GripperMotion xn`. Hands are named, and parallel branches cannot share one ([How a plan runs](#how-a-plan-runs)), so this one count covers both sequence and parallel.
+- Every action's verb is possible. Each verb lists the capabilities it needs in the registry (`hold` needs `Grasping`, `apply` needs `ArmMotion` and `ForceSensing`, `say` needs `Speaker`; the full list is in [Body adapter](#body-adapter)). An action with a force or torque cap, an `expect` value or an `on limit` handler also needs `ForceSensing`, because without it the robot cannot keep the cap or notice the limit. These come from the plan itself, so a `needs` line that forgot one does not let the skill through.
+- Every skill `limits` value is met by the robot's `limits`.
+- Every called skill matches, found by its `uses` ID and version range in the library.
+
+`select` and `fallback` are alternatives: such a node is usable when at least one of its branches is, and the matcher reports each branch, so a chooser skill such as `open-container` can be offered to a robot that handles only some closures ("1 of 4 alternatives usable"). `on fail` handlers are reported the same way but are not needed for a match.
+
+The result is one of four values:
+
+| Result | Meaning |
+| --- | --- |
+| `match` | Everything is present, including every branch |
+| `partial` | At least one complete path works; some branches or handlers do not, or are not checked |
+| `unchecked` | Nothing is known to be missing, but something could not be checked: a called skill was not found, or the robot profile does not state a limit the skill needs |
+| `no-match` | Something required is missing. The report names each one, such as "The skill needs ArmMotion x2; the robot has x1", so the library can suggest a variant that avoids it |
+
+A library **should** list `match` and `partial` skills for a robot, and **may** list `unchecked` ones with a warning. A call that leads back into a skill already on the call stack is a `no-match`.
+
+**2. Runtime preflight** is run by the robot just before the skill starts, through the body adapter. The skill **must not** start unless all of these hold:
+
+- The body's state (`status` of handle 0) is not faulted or halted.
+- Every hand the plan names, and every top-level object, can be located. Parts may be located later, when an action needs them.
+- Every `pre` condition is true. Unknown counts as false, as everywhere else.
+- No `abort` condition is already true.
+
+If preflight fails, the skill fails with `precondition`, or with `aborted` if an abort condition already holds, and the plan never runs.
+
+The reference implementation is [`robot_skills.match`](../src/robot_skills/match.py): `match()`, `preflight()`, a `Library` resolver over folders of skill files, and the command `python -m robot_skills.match robot.rsk skill.rsk --library examples/skills`.
+
+## Body adapter
+
+The body adapter is the code a robot maker writes once so that RS skills can run on their robot. It has ten calls. Everything else, including most action verbs, is built from them, so the interface stays small, every robot implements it the same way, and porting means writing these ten calls. The interface is defined in C, in [`include/rs_body.h`](../include/rs_body.h), because almost every language can call C. A Delphi translation is in [`bindings/delphi/RS.Body.pas`](../bindings/delphi/RS.Body.pas), and a Python reference with a scripted test body is in [`robot_skills.body`](../src/robot_skills/body.py).
+
+| Call | What it does | Returns |
+| --- | --- | --- |
+| `locate` | Finds an object, part or effector | Its pose in the world frame, or not found |
+| `evaluate` | Answers a registry predicate, such as `upright(bottle)` | True, false or unknown |
+| `move` | Follows a path with one effector, under caps | An action handle |
+| `grasp` | Closes a hand on an object or part, under a force cap | An action handle |
+| `release` | Opens a hand | An action handle |
+| `apply` | Presses or twists with a hand, following a wrench profile | An action handle |
+| `read-wrench` | Measures force and torque at a hand now | A wrench, or not available |
+| `say` | Speaks a sentence | An action handle |
+| `halt` | Stops one action, or all of them, and comes to a safe hold | |
+| `status` | Reports an action's state, or the body's state for handle 0 | Running, succeeded, failed (with an event), idle, halted or faulted |
+
+**Rules for every call:**
+
+- Calls **must not** block. `move`, `grasp`, `release`, `apply` and `say` start an action and return its handle at once; the plan engine polls `status` on each tick. `halt` **may** be called from any thread at any time; all other calls come from one thread.
+- Units are SI. Orientations are unit quaternions in the order w, x, y, z. Paths are the motion evaluator's 100 Hz samples ([Motion layer](#motion-layer)), in the frame of the object the call names; the adapter locates that frame when the call starts.
+- Caps passed in can only lower the robot's own limits. The adapter keeps every manufacturer safety limit itself.
+- When an action fails, `status` gives an event: `limit` (at a cap with no progress, as defined in [Reasonable Human profile](#reasonable-human-profile)), `slip`, `robot-limit` (the robot's own rated limit came first), `lost` (the frame object could not be seen), `unreachable` or `other`. The plan engine turns `limit` and `slip` into the action's `on limit` and `on slip` reasons.
+- Effectors are `left`, `right`, `base` (the whole body, for `walk`) and `head` (for `look-at`). A body without one returns "not found".
+- Strings are UTF-8. Every enumerated value is a 32-bit integer, so the layout is the same in C, Delphi and Python; the tests check the record sizes and offsets in all three.
+- A shared library exports one function, `rs_body_v1`, that returns the table of calls. The table starts with the ABI version, 1.
+
+**How the action verbs are built.** A robot **may** implement any verb natively; its profile's `actions` line says which. Every other verb is run by a standard RS verb skill built only from the body calls. Those standard skills will be published in the library with the simulator work in v0.3. The capabilities each verb needs are the same either way.
+
+| Verbs | Needs | Built from |
+| --- | --- | --- |
+| `store`, `stack`, `retrieve`, `separate`, `allocate`, `combine`, `sort`, `order` | `Grasping` | `locate`, `move`, `grasp`, `release` |
+| `rotate`, `shift`, `orient`, `position`, `guide`, `convey` | `Grasping` | `locate`, `move` |
+| `hold`, `clamp` | `Grasping` | `locate`, `move`, `grasp` |
+| `release`, `unclamp` | `GripperMotion` | `release` |
+| `inspect`, `measure`, `count` | `Camera` | `locate` |
+| `apply` | `ArmMotion`, `ForceSensing` | `locate`, `move`, `apply`, `read-wrench` |
+| `walk` | `BaseMotion` | `locate`, `move` (effector `base`) |
+| `look-at` | `Camera` | `locate`, `move` (effector `head`) |
+| `say` | `Speaker` | `say` |
+| `wait` | nothing | |
+
+Every verb also uses `evaluate`, `status` and `halt`.
 
 ## Classification
 
@@ -791,12 +883,12 @@ These are being answered in seven pull requests, in order: data model and gramma
 - [x] **Executable format:** complete grammar for skills and robot profiles, one normalized data model shared by `.rsk`, YAML and JSON, version ranges with `^`, `uses` tables that call skills by global ID, and `requires-ext` for mandatory extensions. Valid fixtures and round-trip tests are in `tests/`.
 - [x] **Execution semantics:** ticks with running, success and failure; built-in failure reasons; abort checked first on every tick across the whole call stack; unknown answers take the cautious side; `within` time limits; retry, cancellation and halting; no shared hands in `parallel` ([How a plan runs](#how-a-plan-runs)).
 - [x] **Motion interoperability:** exact DMP, ProMP, spline and force equations and constants, quaternion orientation, little-endian data layout, validity checks, a reference evaluator and golden files with conformance tolerances ([Motion layer](#motion-layer)).
-- [ ] **Capability matching:** define count-aware inference and branch/dependency requirements. Distinguish catalogue candidates from runtime checks of physical limits, actions and the actual scene.
+- [x] **Capability matching:** count-aware SRDL inference, needs implied by the plan's hands, verbs and force caps, per-branch reports for `select` and `fallback`, called skills checked through the library, and a runtime preflight through the body adapter ([Capability matching](#capability-matching)).
 - [ ] **Publication and trust:** fix payload versus envelope hashing, COSE details, key trust and revocation, dependency pinning, and the simulator result required before listing. Define SemVer prerelease ordering and how the database's version columns are kept consistent.
 - [x] **Predicates:** a registry of 16 starter predicates, each with arguments, meaning, default tolerance and a simulator ground truth; robots answer true, false or unknown ([Predicates](#predicates)).
 - [x] **Object types:** our own short type tree in a versioned registry, with standard parts and frames, linked to Wikidata IDs as each is checked ([Object types](#object-types)). Still to do: fill in the Wikidata IDs.
 - [ ] **Simulator tests:** a standard test-scene format so the library's re-test is repeatable. MuJoCo scene files are the likely base.
-- [ ] **Body adapter interface:** the exact calls a robot must provide for each VDI 2860 verb. This becomes the porting guide for robot makers.
+- [x] **Body adapter interface:** ten non-blocking calls defined in C, with a Delphi unit and a Python reference, and the capabilities and body calls behind each action verb ([Body adapter](#body-adapter)).
 - [ ] **CBOR key table:** fix the integer key for every field.
 - [ ] **Reasonable Human data:** add sourced pinch and fingertip values, replace the twist diameter scaling with small-cap measurements, and replace the EN 1005-3 15th-percentile push, pull and grip values with adult means. Decide whether older-adult and child-safe profiles are needed.
 - [ ] **Translations of VDI 2860 terms:** on hold until the expected new edition of VDI 2860 is published (possibly February 2027). Then confirm the English verb names against its terms and list each German term beside its English verb. Until then the English names are provisional.
